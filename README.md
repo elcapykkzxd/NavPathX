@@ -3,11 +3,11 @@
 </p>
 <h1 align="center">NavPathX</h1>
 
-- A forked and optimized version of the Pathfinding tool called [SimplePath](https://github.com/grayzcale/simplepath).
+- A forked and optimized version of the Pathfinding tool called [SimplePath](https://github.com/ahmicy/simplepath).
 - Full documentation available [here](https://github.com/elcapykkzxd/NavPathX/blob/main/Docs.md).
 
 ## Credits:
-- [GrayzcaIe](https://github.com/grayzcale)
+- [GrayzcaIe](https://github.com/ahmicy)
   - SimplePath Creator.
 
 - [elcapykkzxd](https://github.com/elcapykkzxd)
