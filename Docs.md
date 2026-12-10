@@ -3,10 +3,11 @@
   <img src="./banner.jpg" alt="NavPathX banner" width="500px">
 </p>
 
-Complete documentation for NavPathX - An optimized Pathfinding module for Roblox NPCs and Nextbots.
+Complete documentation for **NavPathX v1.4.4** — A high-performance, self-contained pathfinding module for Roblox NPCs, high-speed Nextbots, and non-humanoid entities.
 
 ## Table of Contents
 - [Overview](#overview)
+- [Editions](#editions)
 - [Installation](#installation)
 - [Quick Start](#quick-start)
 - [API Reference](#api-reference)
@@ -14,6 +15,12 @@ Complete documentation for NavPathX - An optimized Pathfinding module for Roblox
   - [path:Run()](#pathrun)
   - [path:PathStop()](#pathpathstop)
   - [path:PathDestroy()](#pathpathdestroy)
+  - [path:JumpFn()](#pathjumpfn)
+  - [path:Unstuck()](#pathunstuck)
+  - [path:GetCurrentWaypoint()](#pathgetcurrentwaypoint)
+  - [Non-Humanoid Edition Methods](#non-humanoid-edition-methods)
+  - [Properties](#properties)
+  - [Events & Custom Signals](#events--custom-signals)
 - [Configuration](#configuration)
   - [Control Panel Settings](#control-panel-settings)
   - [Agent Parameters](#agent-parameters)
@@ -22,81 +29,82 @@ Complete documentation for NavPathX - An optimized Pathfinding module for Roblox
   - [Patrolling NPC](#patrolling-npc)
   - [Advanced Zombie AI](#advanced-zombie-ai)
   - [Multiple NPCs Management](#multiple-npcs-management)
+  - [Non-Humanoid Entity Movement](#non-humanoid-entity-movement)
 - [Visual Waypoints](#visual-waypoints)
 - [Best Practices](#best-practices)
 - [Performance Tips](#performance-tips)
 - [Troubleshooting](#troubleshooting)
 - [FAQ](#faq)
+- [Credits](#credits)
+- [License](#license)
+
+---
 
 ## Overview
-NavPathX is a powerful fork of SimplePath that provides enhanced pathfinding capabilities specifically designed for Roblox NPCs and Nextbots. 
+NavPathX is a heavily reworked fork of [SimplePath](https://github.com/ahmicy/simplepath) built to handle both standard NPCs and high-speed pursuit AI (`WalkSpeed` 60–100+) without losing accuracy or responsiveness.
 
 ### Key Features
-- **Smart Pathfinding** - Intelligent obstacle avoidance and path computation
-- **Automatic Jumping** - NPCs automatically jump over obstacles when needed
-- **Visual Debugging** - See waypoints in real-time during development
-- **Stuck Detection** - Automatic recovery when NPCs get stuck
-- **Optimized Performance** - Designed for multiple NPCs without lag
-- **Dynamic Targeting** - Support for both Vector3 positions and BasePart targets
-- **Highly Configurable** - Extensive customization options
+- **High-Speed Stability (Anti-SOR & Anti-LPP):** Uses bisector waypoint trimming (`TrimPassedWaypoints`) and straight-corridor lookahead (`GetCorridorTargetIndex`) so fast agents never snap backward to stale origins or zigzag on straightaways when `ComputeAsync` resolves under latency.
+- **Physics-Predicted Jumping:** Dynamically calculates required `JumpPower` from vertical height, horizontal distance, `WalkSpeed`, and `workspace.Gravity`, restoring original `JumpPower` upon landing.
+- **Zero External Dependencies:** Visual debugging renders natively via `SphereHandleAdornment`s on `workspace.Terrain`—no setup folders or template parts required.
+- **Concurrency & Lifecycle Safe:** Uses execution/stop tokens (`_RunToken`, `_StopToken`, `_AppliedToken`) to prevent stale path computations from overwriting newer routes, plus a post-destroy no-op metatable (`DestroyedConfig`) so stale references never throw errors.
+- **Model & BasePart Support:** Works out of the box with `Humanoid` rigs, non-humanoid `Model`s, and standalone `BasePart`s.
+- **Per-Instance Overrides & Interceptable Signals:** Clone and override `Settings` per agent, and intercept `Error` or `Blocked2` signals to customize recovery behavior.
+
+---
+
+## Editions
+NavPathX ships in two specialized editions:
+1. **`NavPathX.lua` (Standard Edition):** Full autonomous movement controller for `Humanoid` NPCs and Nextbots (`MoveTo` management, corridor lookahead, bisector trimming, smart physics jumps, freefall handling, and automatic server network ownership). Also supports basic non-humanoid waypoint stepping.
+2. **`NavPathX.Non-Humanoid.lua` (Non-Humanoid Edition):** Lightweight path solver tailored for custom movement loops (`RunService.Heartbeat`, `CFrame` interpolation, physics movers, etc.) without a `Humanoid`. Exposes `path.Version` (`_Version`) for live repath detection, `AdvanceWaypoint()`, `CheckStuck()`, and optional `CustomFolder` waypoint grouping.
+
+---
 
 ## Installation
+
 ### Step 1: Download the Module
-Download or copy the `NavPathX.luau` ModuleScript from this repository.
+Download `NavPathX.lua` (and/or `NavPathX.Non-Humanoid.lua`) from the [Releases](https://github.com/elcapykkzxd/NavPathX/releases) page.
 
-### Step 2: Setup Folder Structure
-Place the module in your game and create the required folder structure:
-```
+### Step 2: Place in Your Game
+Insert the `ModuleScript` into `ServerScriptService` or `ReplicatedStorage`:
+```text
 ServerScriptService/
-└── NavPathX                (ModuleScript - The main module)
-
-Workspace/
-└── PathWaypoints           (Folder - Contains visual waypoints during runtime, if you use Non-Humanoid edition dont use any workspace folder or create a new personalized one in your AI script)
-
-ReplicatedStorage/
-└── WaypointTemplate/
-    └── VisualWaypoint      (Part - Template for visual waypoints)
+└── NavPathX                (ModuleScript)
 ```
+> **Note:** Starting in **v1.4.4**, you no longer need to create `Workspace/PathWaypoints` or `ReplicatedStorage/WaypointTemplate`. Everything works out of the box.
 
-### Step 3: Configure VisualWaypoint
-Create a Part named `VisualWaypoint` in `WaypointTemplate` inside of `ReplicatedStorage`:
-
-**Properties:**
-- Shape: Ball or Block
-- Size: Vector3.one * 0.3 or Vector3.one * 1
-- Transparency: 0 or 0.5
-- CastShadow: false
-- CanCollide: false
-- CanTouch: false
-- CanQuery: false
-- AudioCanCollide: false
-- EnableFluidForces: false
-- Anchored: true
-
-This part will be used as a template for visual waypoints.
+---
 
 ## Quick Start
-Here's a minimal example to get you started:
 ```lua
 local NavPathX = require(game.ServerScriptService.NavPathX)
 
--- Setup pathfinding for your NPC
 local NPC = workspace.YourNPC
 local path = NavPathX.SetSettings(NPC, {}, false)
 
--- Main loop
+if not path then
+	return
+end
+
 while NPC and NPC.Parent do
-    local target = workspace.TargetPart.Position
-    path:Run(target)
-    task.wait(0.1)
+	path:Run(workspace.TargetPart) -- Accepts either a BasePart or a Vector3
+	task.wait(0.1)
 end
 ```
 
-## API Reference
-### NavPathX.SetSettings()
-Creates and initializes a new pathfinding instance for an NPC.
+---
 
-**Syntax:**
+## API Reference
+
+### `NavPathX.SetSettings()`
+Creates and initializes a new pathfinding controller for an agent.
+
+**Syntax (Standard Edition):**
+```lua
+local path = NavPathX.SetSettings(agent, agentParameters, Visualize, Override)
+```
+
+**Syntax (Non-Humanoid Edition):**
 ```lua
 local path = NavPathX.SetSettings(agent, agentParameters, Visualize, CustomFolder)
 ```
@@ -104,750 +112,547 @@ local path = NavPathX.SetSettings(agent, agentParameters, Visualize, CustomFolde
 **Parameters:**
 | Parameter | Type | Required | Default | Description |
 |-----------|------|----------|---------|-------------|
-| `agent` | Model | Yes | - | The NPC model. Must contain a Humanoid and PrimaryPart/HumanoidRootPart |
-| `agentParameters` | table | No | `{}` | Pathfinding configuration table (see [Agent Parameters](#agent-parameters)) |
-| `Visualize` | boolean | No | `false` | Enable visual waypoint debugging |
-| `CustomFolder` | folder | No | `folder` | Creates new folder per NPC in Non-Humanoid edition |
+| `agent` | `Model \| BasePart` | Yes | - | The NPC `Model` or standalone `BasePart` to navigate |
+| `agentParameters` | `table?` | No | `{}` | Roblox `PathfindingService:CreatePath()` parameters (see [Agent Parameters](#agent-parameters)) |
+| `Visualize` | `boolean?` | No | `false` | Enable real-time visual waypoint debugging |
+| `Override` | `table?` | No | `nil` | *(Standard Edition)* Per-instance table overriding keys from `Settings`. Can also be passed as the 3rd argument if `Visualize` is omitted |
+| `CustomFolder` | `Folder?` | No | Auto-created `Folder` | *(Non-Humanoid Edition)* Custom folder in `workspace` for visual waypoint parts |
 
 **Returns:**
-- `Path` object if successful
-- `nil` if configuration fails (invalid agent, missing Humanoid, etc.)
+- `PathConfig` object if initialization succeeds.
+- `nil` if the agent's `Humanoid` is already in the `Dead` state.
 
-**Example:**
-```lua
-local path = NavPathX.SetSettings(
-    workspace.Zombie,
-    {
-        AgentRadius = 2,
-        AgentHeight = 5,
-        AgentCanJump = true,
-        WaypointSpacing = 4,
-        Costs = {
-            Water = math.huge,
-            Mud = 5
-        }
-    },
-    true -- Enable visualization during development
-)
+---
 
-if not path then
-    warn("Failed to create path")
-    return
-end
-```
-
-### path:Run()
-Computes and executes pathfinding to the specified target.
+### `path:Run()`
+Computes and executes pathfinding toward the specified target.
 
 **Syntax:**
 ```lua
-local result = path:Run(target.Position)
+local success = path:Run(target)
 ```
 
 **Parameters:**
 | Parameter | Type | Required | Description |
 |-----------|------|----------|-------------|
-| `target` | Vector3 or BasePart | Yes | Destination position or part to pathfind to |
+| `target` | `Vector3 \| BasePart` | Yes | Destination position or `BasePart` to track |
 
 **Returns:**
-- `target` - Pathfinding succeeded and is executing
-- `true` - Agent is in freefall state
-- `nil` - Pathfinding failed (no path found, invalid target, etc.)
+- `true` — Path computed and executing (or agent is currently in `Freefall` steering toward target).
+- `nil` — Path computation failed (`NoPath`, invalid target, stale async token, or destroyed agent).
 
-**Example:**
-```lua
--- Pathfind to a position
-local result = path:Run(Vector3.new(100, 5, 100))
+---
 
--- Pathfind to a part
-path:Run(workspace.Player.HumanoidRootPart.Position)
-
--- Pathfind to player
-local player = game.Players:GetChildren()[1]
-if player and player.Character then
-    path:Run(player.Character.HumanoidRootPart.Position)
-end
-
--- Check result
-if not result then
-    print("Pathfinding failed")
-end
-```
-
-### path:PathStop()
-Stops the current pathfinding operation and clears all visual waypoints.
+### `path:PathStop()`
+Stops active movement, resets internal stuck counters, sets `path.Status` to `"Idle"`, clears visual waypoints, and fires `path.Stopped`.
 
 **Syntax:**
 ```lua
 path:PathStop()
 ```
+> **Note:** Calling `path:PathStop()` on a non-humanoid agent in the Standard Edition logs an error, as movement is driven externally.
 
-**Example:**
-```lua
--- Stop when reaching destination
-local distance = (NPC.HumanoidRootPart.Position - target.Position).Magnitude
-if distance < 5 then
-    path:PathStop()
-end
+---
 
--- Stop on player command
-game.ReplicatedStorage.StopNPC.OnServerEvent:Connect(function()
-    path:PathStop()
-end)
-```
-
-### path:PathDestroy()
-Completely destroys the path instance and frees all resources. Call this when removing the NPC or when no longer needed.
+### `path:PathDestroy()`
+Cancels active threads, disconnects all events and signals, clears visual markers, and transitions the instance into a safe `DestroyedConfig` no-op state.
 
 **Syntax:**
 ```lua
 path:PathDestroy()
 ```
+> **Note:** NavPathX automatically calls `path:PathDestroy()` when `Humanoid.Died` or `agent.Destroying` fires, so manual destruction is only needed if you want to dispose of the path earlier.
 
-**Example:**
+---
+
+### `path:JumpFn()`
+Manually triggers NavPathX's physics-predicted smart jump toward the current waypoint (respecting air state and water raycasts).
+
+**Syntax:**
 ```lua
--- Cleanup on death
-NPC.Humanoid.Died:Connect(function()
-    path:PathDestroy()
-    NavPathX = nil
-    path = nil
+path:JumpFn()
+```
+
+---
+
+### `path:Unstuck()`
+Nudges the agent `5` studs forward along its `LookVector` and executes `path:JumpFn()`.
+
+**Syntax:**
+```lua
+path:Unstuck()
+```
+
+---
+
+### `path:GetCurrentWaypoint()`
+Returns the world position and array index of the waypoint the agent is currently targeting.
+
+**Syntax:**
+```lua
+local waypointPos, waypointIndex = path:GetCurrentWaypoint()
+```
+
+**Returns:**
+- `waypointPos` (`Vector3?`): Position of the current target waypoint, or `nil` if inactive/destroyed.
+- `waypointIndex` (`number?`): Current index inside `_Waypoints`, or `nil`.
+
+---
+
+### Non-Humanoid Edition Methods
+When using `NavPathX.Non-Humanoid.lua`:
+* **`path:AdvanceWaypoint()`**: Advances `_CurrentWaypoint` when your custom movement loop reaches the current node, firing `WaypointReached` and `Reached` at the end of the path.
+* **`path:CheckStuck()`**: Compares current agent position against `TimeVariance` and `ComparisonChecks`, firing `Error` (`agentStuck`) if stalled.
+* **`path.Version` (`_Version`)**: Integer counter that increments every time a new path is computed or recalculated on `Path.Blocked`. Check `if path.Version ~= lastVersion` inside your `Heartbeat` loop to hot-swap waypoints mid-movement.
+
+---
+
+### Properties
+| Property | Type | Access | Description |
+|----------|------|--------|-------------|
+| `path.Status` | `"Idle" \| "Active"` | Read-only | Current pathfinding execution state (`PathConfig.StatusType`) |
+| `path.LastError` | `string?` | Read-only | Most recent error type (`LimitReached`, `targetUnreachable`, `ComputationError`, `agentStuck`) |
+| `path.Visualize` | `boolean` | Read / Write | Toggles visual waypoints and jump markers live at runtime |
+| `path.Version` | `number?` | Read-only | *(Non-Humanoid Edition)* Increments on every new path computation or live repath |
+
+---
+
+### Events & Custom Signals
+NavPathX provides standard `BindableEvent`s for lifecycle notifications and lightweight interceptable signals (`Connect2` / `Disconnect2`) for error and obstacle handling:
+
+```lua
+-- Standard BindableEvents (:Connect)
+path.Reached:Connect(function(agent, finalWaypoint)
+	print(agent.Name, "reached destination at", finalWaypoint.Position)
 end)
 
--- Cleanup on removal
-NPC.AncestryChanged:Connect(function(_, parent)
-    if not parent then
-        path:PathDestroy()
-        NavPathX = nil
-        path = nil
-    end
+path.WaypointReached:Connect(function(agent, lastWaypoint, nextWaypoint)
+	-- Fires as the agent advances through waypoints
+end)
+
+path.Stopped:Connect(function(agent)
+	print(agent.Name, "path stopped")
+end)
+
+-- Interceptable Signals (:Connect2 / :Disconnect2)
+-- Return true inside the callback to suppress NavPathX's built-in jump/repath recovery
+local errorConn = path.Error:Connect2(function(errorType)
+	warn("Path error:", errorType)
+	if errorType == NavPathX.ErrorType.agentStuck then
+		-- Custom unstuck logic; return true to skip built-in JumpFn()
+		return true
+	end
+	return false
+end)
+
+local blockedConn = path.Blocked2:Connect2(function(agent, blockedWaypoint)
+	-- Fires when Path.Blocked triggers ahead of the agent
+	-- Return true to handle the blockage manually
+	return false
 end)
 ```
 
+---
+
 ## Configuration
+
 ### Control Panel Settings
-Located at the top of the module. Modify these for global behavior:
+Located at the top of `NavPathX.lua`. Can be modified globally or overridden per agent via the 4th argument of `NavPathX.SetSettings()`:
 
 ```lua
 local Settings = {
-    TimeVariance = 0.01,
-    ComparisonChecks = 1,
-    CanJump = true
+	CanJump = true,
+	UseEarlyAdvance = true,
+	ForceNetworkOwner = true,
+	--FakeLatency = 0,
+	TimeVariance = 0.01,
+	--MinRunInterval = 0.07,
+	--MaxComputeTime = 0.25,
+	--InfractionTimeout = 0.75,
+	ComparisonChecks = 1,
+	CorridorWidth = 4,
+	CorridorLookahead = 60,
+	MaxLateral = 1e3
 }
 ```
-
-**Settings:**
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| `TimeVariance` | number | 0.01 | Delay between pathfinding updates. Increase if NPCs cause lag (higher = less lag, slower pathfinding) |
-| `ComparisonChecks` | number | 1 | Number of position checks before triggering stuck jump. Higher = less jumping, more stuck time |
-| `CanJump` | boolean | true | Global jump enable/disable. Set to `false` to prevent all NPCs from jumping |
+| `CanJump` | `boolean` | `true` | Enables/disables automatic jumping over obstacles and jump waypoints |
+| `UseEarlyAdvance` | `boolean` | `true` | Skips intermediate collinear waypoints along straight corridors instead of decelerating at every vertex |
+| `ForceNetworkOwner` | `boolean` | `true` | Automatically assigns server network ownership (`nil`) once on initialization |
+| `TimeVariance` | `number` | `0.01` | Minimum movement distance (in studs) required between checks to avoid incrementing the stuck counter |
+| `ComparisonChecks` | `number` | `1` | Consecutive stationary checks required before firing `agentStuck` and triggering a jump |
+| `CorridorWidth` | `number` | `4` | Max sideways deviation (in studs) allowed before straight-corridor lookahead stops |
+| `CorridorLookahead` | `number` | `60` | Max forward lookahead distance (in studs) along straight segments (stops before corners and jumps) |
+| `MaxLateral` | `number` | `1000` | Max lateral offset (in studs) allowed when trimming passed waypoints via segment bisectors |
 
-**Usage:**
+**Per-Instance Override Example:**
 ```lua
--- For high-performance servers with many NPCs
-Settings.TimeVariance = 0.05
-
--- For smoother movement with fewer NPCs
-Settings.TimeVariance = 0.01
-
--- Disable jumping globally
-Settings.CanJump = false
+-- Create a custom NPC that cannot jump and uses a tighter corridor lookahead
+local path = NavPathX.SetSettings(npc, { AgentRadius = 2 }, false, {
+	CanJump = false,
+	CorridorLookahead = 30
+})
 ```
 
 ### Agent Parameters
-Customize individual NPC pathfinding behavior:
+Standard Roblox `PathfindingService:CreatePath()` options passed as the 2nd argument to `SetSettings()`:
+
 ```lua
 local agentParameters = {
-    AgentRadius = 2,
-    AgentHeight = 5,
-    AgentCanJump = true,
-    AgentCanClimb = false,
-    WaypointSpacing = 4,
-    Costs = {}
+	AgentRadius = 2,
+	AgentHeight = 5,
+	AgentCanJump = true,
+	AgentCanClimb = false,
+	WaypointSpacing = 6,
+	Costs = {
+		Water = math.huge,
+		Mud = 10,
+		Concrete = 0.5
+	}
 }
 ```
 
-**Parameters:**
-| Parameter | Type | Default | Description |
-|-----------|------|---------|-------------|
-| `AgentRadius` | number | 2 | Collision radius in studs. Should match NPC width |
-| `AgentHeight` | number | 5 | Character height in studs. Should match NPC height |
-| `AgentCanJump` | boolean | true | Whether this specific agent can jump |
-| `AgentCanClimb` | boolean | false | Whether agent can climb TrussParts |
-| `WaypointSpacing` | number | 4 | Distance between waypoints in studs. Lower = more precise, higher = more optimized |
-| `Costs` | table | `{}` | Material traversal costs (see below) |
-
-**Material Costs:**
-Control how NPCs navigate different materials:
-
-```lua
-Costs = {
-    Water = math.huge,      -- Never pathfind through water
-    Mud = 10,               -- Strongly avoid mud
-    Grass = 1,              -- Neutral (default cost)
-    Concrete = 0.5          -- Prefer concrete paths
-}
-```
-
-Available materials: Water, Mud, Grass, Concrete, Sand, Snow, Ice, etc. See [Roblox Materials](https://create.roblox.com/docs/reference/engine/enums/Material) for the complete list.
+---
 
 ## Usage Examples
+
 ### Basic Nextbot
-Simple chasing AI that follows the nearest player:
+High-speed chaser that tracks the nearest player smoothly without stalling at vertices:
 ```lua
+local Players = game:GetService("Players")
 local NavPathX = require(game.ServerScriptService.NavPathX)
 
 local function createNextbot(npc)
-    local path = NavPathX.SetSettings(npc, {
-        AgentRadius = 2,
-        AgentHeight = 5,
-        AgentCanJump = true
-    })
-    
-    if not path then
-        warn("Failed to create path for", npc.Name)
-        return
-    end
-    
-    -- Chase loop
-    while npc and npc.Parent and npc.Humanoid.Health > 0 do
-        local nearestPlayer
-        local shortestDistance = math.huge
-        
-        for _, player in pairs(game.Players:GetPlayers()) do
-            if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
-                local distance = (npc.HumanoidRootPart.Position - player.Character.HumanoidRootPart.Position).Magnitude
-                
-                if distance <= shortestDistance then
-                    shortestDistance = distance
-                    nearestPlayer = player
-                end
-            end
-        end
-        
-        if nearestPlayer and nearestPlayer.Character then
-            path:Run(nearestPlayer.Character.HumanoidRootPart.Position)
-        end
-        
-        task.wait(0.1)
-    end
-    
-    path:PathDestroy()
+	local path = NavPathX.SetSettings(npc, {
+		AgentRadius = 2,
+		AgentHeight = 5,
+		AgentCanJump = true,
+		WaypointSpacing = 6
+	})
+
+	if not path then
+		return
+	end
+
+	while npc and npc.Parent and npc.Humanoid.Health > 0 do
+		local nearestHRP
+		local shortestDistance = math.huge
+
+		for _, player in Players:GetPlayers() do
+			local char = player.Character
+			local hrp = char and char:FindFirstChild("HumanoidRootPart")
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if hrp and hum and hum.Health > 0 then
+				local dist = (npc.HumanoidRootPart.Position - hrp.Position).Magnitude
+				if dist < shortestDistance then
+					shortestDistance = dist
+					nearestHRP = hrp
+				end
+			end
+		end
+
+		if nearestHRP then
+			path:Run(nearestHRP)
+		end
+
+		task.wait(0.1)
+	end
 end
 
--- Spawn nextbot
-local zombie = workspace.Zombie
-createNextbot(zombie)
+createNextbot(workspace.Nextbot)
 ```
+
 ### Patrolling NPC
-Guard that patrols between waypoints:
+Guard patrolling a folder of waypoints:
 ```lua
 local NavPathX = require(game.ServerScriptService.NavPathX)
 
 local function createPatrolNPC(npc, waypointFolder)
-    local waypoints = waypointFolder:GetChildren()
-    
-    if #waypoints == 0 then
-        warn("No waypoints found")
-        return
-    end
-    
-    local path = NavPathX.SetSettings(npc, {
-        WaypointSpacing = 3
-    }, true)
-    
-    local currentIndex = 1
-    
-    while npc and npc.Parent and npc.Humanoid.Health > 0 do
-        local targetWaypoint = waypoints[currentIndex]
-        
-        -- Navigate to waypoint
-        path:Run(targetWaypoint.Position)
-        
-        -- Wait until close enough
-        repeat
-            task.wait(0.1)
-            if not npc.Parent then
-                break
-            end
-        until (npc.HumanoidRootPart.Position - targetWaypoint.Position).Magnitude < 5
-        
-        -- Pause at waypoint
-        path:PathStop()
-        task.wait(2)
-        
-        -- Move to next waypoint
-        currentIndex %= #waypoints + 1
-    end
-    
-    path:PathDestroy()
+	local points = waypointFolder:GetChildren()
+	if #points == 0 then
+		return
+	end
+
+	local path = NavPathX.SetSettings(npc, { WaypointSpacing = 4 }, true)
+	if not path then
+		return
+	end
+
+	local currentIndex = 1
+
+	while npc and npc.Parent and npc.Humanoid.Health > 0 do
+		local targetPoint = points[currentIndex]
+		path:Run(targetPoint.Position)
+
+		repeat
+			task.wait(0.1)
+		until not npc.Parent or (npc.HumanoidRootPart.Position - targetPoint.Position).Magnitude < 5
+
+		if not npc.Parent then
+			break
+		end
+
+		path:PathStop()
+		task.wait(2)
+		currentIndex = (currentIndex % #points) + 1
+	end
 end
 
--- Usage
-local guard = workspace.Guard
-local patrolPoints = workspace.PatrolPoints
-createPatrolNPC(guard, patrolPoints)
+createPatrolNPC(workspace.Guard, workspace.PatrolPoints)
 ```
+
 ### Advanced Zombie AI
-Zombie with detection range and attack behavior:
+Detection range, melee attack, and custom stuck handling:
 ```lua
+local Players = game:GetService("Players")
 local NavPathX = require(game.ServerScriptService.NavPathX)
 
 local DETECTION_RANGE = 50
 local ATTACK_RANGE = 5
-local DAMAGE = 10
+local DAMAGE = 15
 
 local function createZombie(zombie)
-    local path = NavPathX.SetSettings(zombie, {
-        AgentRadius = 2,
-        AgentHeight = 5,
-        AgentCanJump = true,
-        Costs = {
-            Water = math.huge
-        }
-    })
-    
-    local attacking = false
-    
-    local function findTarget()
-        local nearestPlayer
-        local shortestDistance = DETECTION_RANGE
-        
-        for _, player in pairs(game.Players:GetPlayers()) do
-            if player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
-                local humanoid = player.Character:FindFirstChild("Humanoid")
-                if humanoid and humanoid.Health > 0 then
-                    local distance = (zombie.HumanoidRootPart.Position - player.Character.HumanoidRootPart.Position).Magnitude
-                    
-                    if distance <= shortestDistance then
-                        shortestDistance = distance
-                        nearestPlayer = player
-                    end
-                end
-            end
-        end
-        
-        return nearestPlayer, shortestDistance
-    end
-    
-    local function attack(target)
-        if attacking then
-            return
-        end
-        attacking = true
-        
-        local humanoid = target.Character:FindFirstChild("Humanoid")
-        if humanoid then
-            humanoid:TakeDamage(DAMAGE)
-        end
-        
-        task.wait(1)
-        attacking = false
-    end
-    
-    -- Main loop
-    while zombie and zombie.Parent and zombie.Humanoid.Health > 0 do
-        local target, distance = findTarget()
-        
-        if target and target.Character then
-            if distance <= ATTACK_RANGE then
-                path:PathStop()
-                attack(target)
-            else
-                path:Run(target.Character.HumanoidRootPart.Position)
-            end
-        else
-            path:PathStop()
-        end
-        
-        task.wait(0.15)
-    end
-    
-    path:PathDestroy()
+	local path = NavPathX.SetSettings(zombie, {
+		AgentRadius = 2,
+		AgentHeight = 5,
+		AgentCanJump = true,
+		Costs = { Water = math.huge }
+	})
+
+	if not path then
+		return
+	end
+
+	local attacking = false
+
+	local function findTarget()
+		local nearestChar
+		local shortest = DETECTION_RANGE
+
+		for _, player in Players:GetPlayers() do
+			local char = player.Character
+			local hrp = char and char:FindFirstChild("HumanoidRootPart")
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if hrp and hum and hum.Health > 0 then
+				local dist = (zombie.HumanoidRootPart.Position - hrp.Position).Magnitude
+				if dist <= shortest then
+					shortest = dist
+					nearestChar = char
+				end
+			end
+		end
+
+		return nearestChar, shortest
+	end
+
+	while zombie and zombie.Parent and zombie.Humanoid.Health > 0 do
+		local targetChar, distance = findTarget()
+
+		if targetChar then
+			if distance <= ATTACK_RANGE then
+				if path.Status == NavPathX.StatusType.Active then
+					path:PathStop()
+				end
+				if not attacking then
+					attacking = true
+					local hum = targetChar:FindFirstChildOfClass("Humanoid")
+					if hum then
+						hum:TakeDamage(DAMAGE)
+					end
+					task.delay(1, function()
+						attacking = false
+					end)
+				end
+			else
+				path:Run(targetChar.HumanoidRootPart)
+			end
+		elseif path.Status == NavPathX.StatusType.Active then
+			path:PathStop()
+		end
+
+		task.wait(0.15)
+	end
 end
 
--- Spawn zombies
-for _, zombie in pairs(workspace.Zombies:GetChildren()) do
-    task.spawn(createZombie, zombie)
+for _, zombie in workspace.Zombies:GetChildren() do
+	task.spawn(createZombie, zombie)
 end
 ```
+
 ### Multiple NPCs Management
-Managing multiple NPCs efficiently:
+Centralized manager with automatic cleanup (NavPathX also auto-destroys on `Humanoid.Died` and `Destroying`):
 ```lua
+local Players = game:GetService("Players")
 local NavPathX = require(game.ServerScriptService.NavPathX)
 
-local NPCManager = {}
-NPCManager.ActiveNPCs = {}
+local NPCManager = {
+	ActiveNPCs = {}
+}
 
-function NPCManager:CreateNPC(npcModel, config)
-    local path = NavPathX.SetSettings(npcModel, config or {})
-    
-    if not path then
-        warn("Failed to create NPC:", npcModel.Name)
-        return nil
-    end
-    
-    local npcData = {
-        Model = npcModel,
-        PathSettings = path,
-        Target = nil,
-        Active = true
-    }
-    
-    table.insert(self.ActiveNPCs, npcData)
-    
-    -- Cleanup on death
-    npcModel.Humanoid.Died:Connect(function()
-        self:RemoveNPC(npcData)
-    end)
-    
-    return npcData
-end
+function NPCManager:CreateNPC(npcModel, config, override)
+	local path = NavPathX.SetSettings(npcModel, config or {}, false, override)
+	if not path then
+		return nil
+	end
 
-function NPCManager:RemoveNPC(npcData)
-    npcData.Active = false
-    npcData.PathSettings:PathDestroy()
-    
-    local index = table.find(self.ActiveNPCs, npcData)
-    if index then
-        table.remove(self.ActiveNPCs, index)
-    end
+	local entry = {
+		Model = npcModel,
+		Path = path,
+		Target = nil
+	}
+
+	table.insert(self.ActiveNPCs, entry)
+
+	npcModel.Destroying:Once(function()
+		local idx = table.find(self.ActiveNPCs, entry)
+		if idx then
+			table.remove(self.ActiveNPCs, idx)
+		end
+	end)
+
+	return entry
 end
 
 function NPCManager:UpdateAll()
-    for _, npcData in pairs(self.ActiveNPCs) do
-        if npcData.Active and npcData.Target then
-            npcData.PathSettings:Run(npcData.Target.Position)
-        end
-    end
-end
-
-function NPCManager:SetTarget(npcData, target)
-    npcData.Target = target
-end
-
--- Usage
-local zombie1 = NPCManager:CreateNPC(workspace.Zombie1, {AgentRadius = 2})
-local zombie2 = NPCManager:CreateNPC(workspace.Zombie2, {AgentRadius = 2})
-
--- Update loop
-while true do
-    local player = game.Players:GetChildren()[1]
-    if player and player.Character then
-        for _, npcData in pairs(NPCManager.ActiveNPCs) do
-            NPCManager:SetTarget(npcData, player.Character.HumanoidRootPart)
-        end
-    end
-    
-    NPCManager:UpdateAll()
-    task.wait(0.1)
+	for _, entry in self.ActiveNPCs do
+		if entry.Target then
+			entry.Path:Run(entry.Target)
+		end
+	end
 end
 ```
+
+### Non-Humanoid Entity Movement
+Using `NavPathX.Non-Humanoid.lua` with `path.Version` to react to live repaths when obstacles block the route:
+```lua
+local RunService = game:GetService("RunService")
+local NavPathX = require(game.ServerScriptService["NavPathX Non-Humanoid"])
+
+local entity = workspace.FloatingOrb
+local path = NavPathX.SetSettings(entity, { AgentRadius = 2 }, true)
+
+if path and path:Run(workspace.GoalPart) then
+	local waypoints = path._Waypoints
+	local lastVersion = path.Version
+	local index = 2
+	local speed = 40
+
+	local conn
+	conn = RunService.Heartbeat:Connect(function(dt)
+		if not entity or not entity.Parent then
+			conn:Disconnect()
+			return
+		end
+
+		-- Hot-swap waypoints if Path.Blocked triggered a live recalculation
+		if path.Version ~= lastVersion then
+			lastVersion = path.Version
+			waypoints = path._Waypoints
+			index = 2
+		end
+
+		local targetNode = waypoints and waypoints[index]
+		if not targetNode then
+			conn:Disconnect()
+			return
+		end
+
+		local currentPos = entity.Position
+		local offset = targetNode.Position - currentPos
+		local step = speed * dt
+
+		if offset.Magnitude <= step then
+			entity.Position = targetNode.Position
+			index += 1
+		else
+			entity.Position = currentPos + offset.Unit * step
+		end
+	end)
+end
+```
+
+---
+
 ## Visual Waypoints
-When visualization is enabled, waypoints appear with different colors:
+When `Visualize` is enabled (`true`), NavPathX renders always-on-top `SphereHandleAdornment` markers on `workspace.Terrain` color-coded by waypoint action:
 
 | Color | Meaning |
 |-------|---------|
-| White | Normal walking waypoint |
-| Green | Jump waypoint |
-| Red | Final destination |
+| **White** | Standard walking waypoint (`Walk`) |
+| **Mint Green** | Jump waypoint (`Jump`) |
+| **Purple / Indigo** | Custom pathfinding link (`Custom`) |
+| **Red** | Final destination waypoint |
+| **Yellow** | Jump takeoff marker (auto-clears after `5` seconds) |
 
-**Enable visualization:**
+You can toggle visualization at any time without recreating the path:
 ```lua
-local path = NavPathX.SetSettings(npc, {}, true)
+path.Visualize = true  -- Show waypoints
+path.Visualize = false -- Immediately clear all waypoints and jump markers
 ```
 
-**Note:** Always disable visualization in production for better performance.
+---
 
 ## Best Practices
-### Proper Initialization
-Always check if the path was created successfully:
-```lua
-local path = NavPathX.SetSettings(npc, {})
+- **Pass `BasePart` directly when tracking moving targets:** Calling `path:Run(targetHRP)` allows NavPathX to resolve the latest `.Position` right before `ComputeAsync` runs.
+- **Let lifecycle hooks handle cleanup:** NavPathX automatically cleans up on `Humanoid.Died` and `agent.Destroying`. Only call `path:PathDestroy()` manually if you are detaching pathfinding from a living agent.
+- **Tune `CorridorLookahead` to map geometry:** The default `60` studs works great for open arenas and long hallways; lower it to `20–30` in tight mazes with frequent turns.
+- **Disable `Visualize` in live servers:** Always leave `Visualize = false` in production builds to avoid creating adornments every recalculation.
 
-if not path then
-    warn("Path creation failed")
-    return
-end
-```
-### Update Frequency
-Balance performance and responsiveness:
-```lua
--- Fast-moving targets (players)
-task.wait(0.1)
+---
 
--- Slow-moving or stationary targets
-task.wait(0.3)
-
--- Patrol routes
-task.wait(0.2)
-```
-### Cleanup
-Always clean up paths when done:
-```lua
--- On death
-npc.Humanoid.Died:Connect(function()
-    if NavPathX then
-        path:PathDestroy()
-        NavPathX = nil
-        path = nil
-    end
-end)
-
--- On removal
-npc.AncestryChanged:Connect(function(_, parent)
-    if not parent and path then
-        path:PathDestroy()
-        NavPathX = nil
-        path = nil
-    end
-end)
-```
-### Error Handling
-Use pcall for critical operations:
-```lua
-local success, err = pcall(function()
-    path:Run(target.Position)
-end)
-
-if not success then
-    warn("Pathfinding error:", err)
-    path:PathStop()
-end
-```
-### Agent Parameters
-Match parameters to NPC size:
-```lua
--- Small NPC
-AgentRadius = 1
-AgentHeight = 3
-
--- Normal NPC
-AgentRadius = 2
-AgentHeight = 5
-
--- Large NPC
-AgentRadius = 4
-AgentHeight = 8
-```
 ## Performance Tips
-### Optimize for Many NPCs
-1. **Increase TimeVariance**
-```lua
-Settings.TimeVariance = 0.05  -- From default 0.01
-```
+1. **Use `WaypointSpacing = 6`:** Provides optimal waypoint density without bloating `ComputeAsync` times, while `UseEarlyAdvance` keeps straight-line movement smooth.
+2. **Stagger `:Run()` intervals:** Avoid updating dozens of bots on the exact same frame; `task.wait(0.1)` to `0.15` is ideal for active chasers, and `0.25–0.4` for distant patrols.
+3. **Keep `ForceNetworkOwner = true`:** Prevents physics ownership transfers between server and nearby clients, eliminating micro-stutters on server-controlled NPCs.
 
-2. **Use larger WaypointSpacing**
-```lua
-WaypointSpacing = 6  -- From default 4
-```
-3. **Reduce update frequency**
-```lua
-task.wait(0.2)  -- Instead of 0.1
-```
-4. **Disable visualization**
-```lua
-local path = NavPathX.SetSettings(npc, {}, false)
-```
-### Optimization Example
-```lua
-local MAX_NPCS = 20
-local UPDATE_INTERVAL = 0.15
+---
 
-local function optimizedNextbot(npc)
-    local path = NavPathX.SetSettings(npc, {
-        WaypointSpacing = 6,
-        AgentRadius = 2
-    }, false)  -- Visualization off
-    
-    while npc and npc.Parent do
-        -- Your pathfinding logic
-        path:Run(target.Position)
-        task.wait(UPDATE_INTERVAL)
-    end
-    
-    path:PathDestroy()
-end
-```
-### Memory Management
-Clean up unused NPCs:
-```lua
-local function cleanupInactive()
-    for i = #NPCManager.ActiveNPCs, 1, -1 do
-        local npcData = NPCManager.ActiveNPCs[i]
-        if not npcData.Model.Parent then
-            npcData.PathSettings:PathDestroy()
-            table.remove(NPCManager.ActiveNPCs, i)
-        end
-    end
-end
-
--- Run periodically
-while true do
-    task.wait(10)
-    cleanupInactive()
-end
-```
 ## Troubleshooting
+
 ### NPC Won't Move
-**Possible causes:**
+1. Ensure the model has a valid `PrimaryPart`, `Humanoid.RootPart`, or `HumanoidRootPart` (or pass a `BasePart` directly).
+2. Verify the `Humanoid` is not in the `Dead` state when calling `SetSettings()`.
+3. Check `path.LastError` if `path:Run()` returns `nil`:
+   * `"ComputationError"`: `PathfindingService` returned `NoPath` or fewer than 2 waypoints (check `AgentRadius` / `AgentHeight` against doorways).
+   * `"targetUnreachable"`: `Humanoid:MoveTo()` timed out or failed to reach the next node.
 
-1. Missing Humanoid
-```lua
--- Check
-if not npc:FindFirstChild("Humanoid") then
-    warn("No Humanoid found")
-end
-```
+### NPC Oscillates or Zigzags at High `WalkSpeed`
+1. Ensure `Settings.UseEarlyAdvance = true` and `Settings.MaxLateral = 1e3` are enabled (default in `v1.4.4`).
+2. Verify `ForceNetworkOwner = true` so client physics ownership isn't fighting server `MoveTo` calls.
 
-2. Missing PrimaryPart
-```lua
--- Check
-if not npc.PrimaryPart then
-    warn("No PrimaryPart set")
-    npc.PrimaryPart = npc:FindFirstChild("HumanoidRootPart")
-end
-```
+### Visual Waypoints Not Appearing
+1. Confirm `Visualize` was passed as `true` in `SetSettings()` or set via `path.Visualize = true`.
+2. Make sure the agent is a descendant of `workspace` (NavPathX automatically suppresses visuals if an agent is parented to `nil` or storage).
 
-3. Target unreachable
-```lua
-local result = path:Run(target)
-if not result then
-    warn("No path found to target")
-end
-```
-### NPC Gets Stuck
-**Solutions:**
-
-1. Increase ComparisonChecks for more aggressive unstucking:
-```lua
-Settings.ComparisonChecks = 3
-```
-
-2. Enable jumping:
-```lua
-Settings.CanJump = true
-AgentCanJump = true
-```
-
-3. Adjust agent size:
-```lua
-AgentRadius = 2.5  -- Increase if NPC is larger
-```
-### Pathfinding Fails
-**Check these:**
-
-1. Obstacles blocking path
-2. Target in unanchored/moving parts
-3. Agent parameters too restrictive
-4. Invalid target (nil, destroyed, etc.)
-```lua
--- Validation
-if not target or not target:IsDescendantOf(workspace) then
-    warn("Invalid target")
-    return
-end
-```
-### Performance Issues
-**Solutions:**
-
-1. Reduce number of active NPCs
-2. Increase TimeVariance
-3. Lower update frequency
-4. Disable visualization
-5. Use larger WaypointSpacing
-```lua
--- Performance preset
-Settings.TimeVariance = 0.05
-local path = NavPathX.SetSettings(npc, {
-    WaypointSpacing = 8
-}, false)
-task.wait(0.2)  -- In your loop
-```
-### Visual Waypoints Not Showing
-**Check:**
-
-1. Visualization enabled:
-```lua
-local path = NavPathX.SetSettings(npc, {}, true)
-```
-
-2. Folder structure exists:
-```
-workspace/PathWaypoints
-ReplicatedStorage/VisualWaypoint
-```
-
-3. botPathPoint part properly configured
+---
 
 ## FAQ
-**Q: Can I use this with non-humanoid NPCs?**
 
-A: NavPathX requires a Humanoid component. For non-humanoid movement, you'll need to modify the module or use a different approach.
+**Q: Can I use NavPathX with non-humanoid NPCs or moving parts?**  
+A: Yes. Use **`NavPathX.Non-Humanoid.lua`** for custom `CFrame` or physics-driven entities (with `path.Version` for live repath tracking), or pass a `BasePart` / non-humanoid `Model` directly to the Standard Edition.
 
-**Q: How many NPCs can I run simultaneously?**
+**Q: Does NavPathX work with both R6 and R15 rigs?**  
+A: Yes, it supports R6, R15, and custom rigs.
 
-A: Depends on your game's complexity and server resources. Typically 20-50 NPCs work well with proper optimization. Use the performance tips section for better results.
+**Q: How do I make NPCs avoid specific terrain or regions?**  
+A: Pass a `Costs` table inside `agentParameters` (e.g., `Costs = { Water = math.huge }`) or use Roblox `PathfindingModifier` volumes in your map.
 
-**Q: Does this work with R15 and R6?**
-
-A: Yes, NavPathX works with both R15 and R6 character rigs.
-
-**Q: Can NPCs navigate moving platforms?**
-
-A: NavPathX recalculates paths regularly, so NPCs can adapt to moving platforms, but may struggle with very fast-moving or unpredictable platforms.
-
-**Q: How do I make NPCs avoid certain areas?**
-
-A: Use material costs or place invisible parts with high-cost materials in areas you want NPCs to avoid.
-
-```lua
-Costs = {
-    Mud = math.huge  -- NPCs will never pathfind through mud
-}
-```
-
-**Q: Can I make NPCs swim?**
-
-A: NavPathX doesn't have built-in swimming. NPCs will avoid water by default. You can allow water pathfinding with:
-
-```lua
-Costs = {
-    Water = 1  -- Allow water pathfinding
-}
-```
-
-But you'll need to implement custom swimming animations and movement.
-
-**Q: Is this compatible with other pathfinding modules?**
-
-A: NavPathX is standalone and doesn't require other modules. Using multiple pathfinding systems on the same NPC may cause conflicts.
-
-**Q: How do I contribute?**
-
-A: Check the main README.md for contribution guidelines, or open an issue on GitHub.
+**Q: Do I need to create `PathWaypoints` or `WaypointTemplate` folders anymore?**  
+A: No. Those dependencies were completely removed in `v1.4.4`.
 
 ---
-## Credits:
-- [GrayzcaIe](https://github.com/grayzcale)
-  - SimplePath Creator.
 
-- [elcapykkzxd](https://github.com/elcapykkzxd)
-  - NavPathX Owner & Creator.
-
-- [Asdfyc123](https://www.roblox.com/users/3669138152/profile)
-  - NavPathX Contributor.
-
-- [boydev1444](https://github.com/boydev-1444)
-  - NavPathX Contributor.
-  - Teached how to make smart Pathfinding systems.
+## Credits
+- [ahmicy](https://github.com/ahmicy) — SimplePath Creator.
+- [128Cores](https://www.roblox.com/users/622827259/profile) — SimplePath Modded Creator.
+- [elcapykkzxd](https://github.com/elcapykkzxd) — NavPathX Owner & Creator.
+- [Asdfyc123](https://www.roblox.com/users/3669138152/profile) — NavPathX Contributor.
+- [boydev1444](https://github.com/boydev-1444) — NavPathX Contributor.
 
 ## License
-MIT License - See LICENSE file for details
+MIT License — See the `LICENSE` file for details.
 
 ---
-For more information, visit the [GitHub Repository](https://github.com/elcapykkzxd/NavPathX)
-
-
-
+For more information, visit the [GitHub Repository](https://github.com/elcapykkzxd/NavPathX).
