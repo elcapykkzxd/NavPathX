@@ -12,7 +12,7 @@
 - [ahmicy](https://github.com/ahmicy)
   - SimplePath Creator.
 
-- [128Cores](#) <!-- Replace # with profile URL once available -->
+- [128Cores](https://www.roblox.com/users/622827259/profile)
   - SimplePath Modded Creator.
 
 - [elcapykkzxd](https://github.com/elcapykkzxd)
