@@ -1,14 +1,19 @@
 <p align="center">
-  <img src="./banner.jpg" alt="NavPathX banner" width="500px" height=auto>
+  <img src="./banner.jpg" alt="NavPathX banner" width="500px" height="auto">
 </p>
 <h1 align="center">NavPathX</h1>
 
-- A forked and optimized version of the Pathfinding tool called [SimplePath](https://github.com/ahmicy/simplepath).
+- A forked and optimized version of the pathfinding module [SimplePath](https://github.com/ahmicy/simplepath), engineered for high-speed NPCs, Nextbots, and non-humanoid entities.
+- Eliminates **RPD (Raw Path Desync)** issues at high `WalkSpeed`—including **SOR (Stale Origin Rewind)** and **LPP (Lateral Ping-Pong)**—via bisector waypoint trimming and straight-corridor lookahead.
+- Self-contained visual debugging using `SphereHandleAdornment`s (no external folders or templates required in the Standard Edition).
 - Full documentation available [here](https://github.com/elcapykkzxd/NavPathX/blob/main/Docs.md).
 
-## Credits:
-- [GrayzcaIe](https://github.com/ahmicy)
+## Credits
+- [ahmicy](https://github.com/ahmicy)
   - SimplePath Creator.
+
+- [128Cores](https://www.roblox.com/users/622827259/profile)
+  - SimplePath Modded Creator.
 
 - [elcapykkzxd](https://github.com/elcapykkzxd)
   - NavPathX Owner & Creator.
@@ -18,23 +23,42 @@
 
 - [boydev1444](https://github.com/boydev-1444)
   - NavPathX Contributor.
-  - Teached how to make smart Pathfinding systems.
+  - Taught how to design smart pathfinding systems.
 
 ## Initialization
-- As a "fork" of SimplePath, the function names got renamed.
-- Initialization is below this message.
+- As a fork of SimplePath, the constructor and lifecycle methods were redesigned and expanded for concurrency safety and high-speed movement.
+- Basic initialization for the **Standard Edition** is shown below:
 
 ```lua
-local NavPathX = require("@self/NavPathX") -- Or "NavPathX.lua(u)?"
-local path = NavPathX.SetSettings( 
-    Model: <Instance: Model>,  -- Pathfinding Agent.
-    agentParameters <table?: {[string]: any}>, -- Default agent parameters.
-    VisualizePathfinding: <boolean?: true/false>  -- If visualize the Pathfinding operations.
-) :: <table { -- Must be called in a path namecall (path:NAMECALL())
-   path:PathDestroy: function, -- Destroys the Path.
-   path:PathStop: function, -- Stops the current Pathfinding.
-   path:Run: function, -- Begins Pathfinding to goal.
-}>
+local NavPathX = require("@self/NavPathX") -- Or require(path.to.NavPathX)
+
+local path = NavPathX.SetSettings(
+	agent, -- <Model BasePart |>: Pathfinding agent
+	agentParameters, -- <{[string]: any}?>: Optional PathfindingService parameters
+	VisualizePathfinding, -- <boolean?>: Enable/disable runtime visual waypoints
+	Override -- <{[string]: any}?>: Optional per-instance Settings override
+)
+
+-- Core Methods:
+-- path:Run(target: Vector3 | BasePart) -> boolean?
+-- path:PathStop() -> ()
+-- path:PathDestroy() -> ()
+-- path:JumpFn() -> ()
+-- path:Unstuck() -> ()
+-- path:GetCurrentWaypoint() -> (Vector3?, number?)
+
+-- Properties:
+-- path.Status -> "Idle" | "Active"
+-- path.LastError -> "LimitReached" | "targetUnreachable" | "ComputationError" | "agentStuck" | nil
+-- path.Visualize -> boolean (live-toggleable)
+
+-- Events & Signals:
+-- path.Reached:Connect(function(agent, finalWaypoint) end)
+-- path.WaypointReached:Connect(function(agent, lastWaypoint, nextWaypoint) end)
+-- path.Stopped:Connect(function(agent) end)
+-- path.Error:Connect2(function(errorType) return true end) -- Return true to suppress default unstuck jump
+-- path.Blocked2:Connect2(function(agent, blockedWaypoint) return true end) -- Return true to intercept blocked repath
 ```
-## Available on Roblox Creator Store:
+
+## Available on Roblox Creator Store
 - [**NavPathX - Smart Pathfinding Module**](https://create.roblox.com/store/asset/105782363313225/NavPathX-Smart-Pathfinding-Module)
