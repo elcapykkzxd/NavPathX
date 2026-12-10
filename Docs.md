@@ -41,7 +41,7 @@ Complete documentation for **NavPathX v1.4.4** — A high-performance, self-cont
 ---
 
 ## Overview
-NavPathX is a heavily reworked fork of [SimplePath](https://github.com/ahmicy/simplepath) built to handle both standard NPCs and high-speed pursuit AI (`WalkSpeed` 60–100+) without losing accuracy or responsiveness.
+NavPathX is a heavily reworked fork of [SimplePath](https://github.com/ahmicy/simplepath) (GitHub repository) built to handle both standard NPCs and high-speed pursuit AI (`WalkSpeed` 60–100+) without losing accuracy or responsiveness.
 
 ### Key Features
 - **High-Speed Stability (Anti-SOR & Anti-LPP):** Uses bisector waypoint trimming (`TrimPassedWaypoints`) and straight-corridor lookahead (`GetCorridorTargetIndex`) so fast agents never snap backward to stale origins or zigzag on straightaways when `ComputeAsync` resolves under latency.
@@ -63,7 +63,7 @@ NavPathX ships in two specialized editions:
 ## Installation
 
 ### Step 1: Download the Module
-Download `NavPathX.lua` (and/or `NavPathX.Non-Humanoid.lua`) from the [Releases](https://github.com/elcapykkzxd/NavPathX/releases) page.
+Download `NavPathX.lua` (and/or `NavPathX.Non-Humanoid.lua`) from the [GitHub Releases](https://github.com/elcapykkzxd/NavPathX/releases) page.
 
 ### Step 2: Place in Your Game
 Insert the `ModuleScript` into `ServerScriptService` or `ReplicatedStorage`:
@@ -484,7 +484,6 @@ end
 ### Multiple NPCs Management
 Centralized manager with automatic cleanup (NavPathX also auto-destroys on `Humanoid.Died` and `Destroying`):
 ```lua
-local Players = game:GetService("Players")
 local NavPathX = require(game.ServerScriptService.NavPathX)
 
 local NPCManager = {
@@ -645,14 +644,14 @@ A: No. Those dependencies were completely removed in `v1.4.4`.
 ---
 
 ## Credits
-- [ahmicy](https://github.com/ahmicy) — SimplePath Creator.
-- [128Cores](https://www.roblox.com/users/622827259/profile) — SimplePath Modded Creator.
-- [elcapykkzxd](https://github.com/elcapykkzxd) — NavPathX Owner & Creator.
-- [Asdfyc123](https://www.roblox.com/users/3669138152/profile) — NavPathX Contributor.
-- [boydev1444](https://github.com/boydev-1444) — NavPathX Contributor.
+- [ahmicy](https://github.com/ahmicy) (GitHub) — SimplePath Creator (`@GrayzcaIe` on Roblox).
+- [128Cores](https://www.roblox.com/users/622827259/profile) (Roblox) — SimplePath Modded Creator.
+- [elcapykkzxd](https://github.com/elcapykkzxd) (GitHub) — NavPathX Owner & Creator.
+- [Asdfyc123](https://www.roblox.com/users/3669138152/profile) (Roblox) — NavPathX Contributor.
+- [boydev1444](https://github.com/boydev-1444) (GitHub) — NavPathX Contributor.
 
 ## License
 MIT License — See the `LICENSE` file for details.
 
 ---
-For more information, visit the [GitHub Repository](https://github.com/elcapykkzxd/NavPathX).
+For more information, visit the [NavPathX GitHub Repository](https://github.com/elcapykkzxd/NavPathX).
