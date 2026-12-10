@@ -2,7 +2,6 @@
   <img src="./banner.jpg" alt="NavPathX banner" width="500px" height="auto">
 </p>
 <h1 align="center">NavPathX</h1>
-
 - A forked and optimized version of [SimplePath](https://github.com/ahmicy/simplepath) (GitHub repository), engineered for high-speed NPCs, Nextbots, and non-humanoid entities.
 - Eliminates **RPD (Raw Path Desync)** issues at high `WalkSpeed`—including **SOR (Stale Origin Rewind)** and **LPP (Lateral Ping-Pong)**—via bisector waypoint trimming and straight-corridor lookahead.
 - Self-contained visual debugging using `SphereHandleAdornment`s (no external folders or templates required in the Standard Edition).
