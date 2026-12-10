@@ -3,25 +3,25 @@
 </p>
 <h1 align="center">NavPathX</h1>
 
-- A forked and optimized version of the pathfinding module [SimplePath](https://github.com/ahmicy/simplepath), engineered for high-speed NPCs, Nextbots, and non-humanoid entities.
+- A forked and optimized version of [SimplePath](https://github.com/ahmicy/simplepath) (GitHub repository), engineered for high-speed NPCs, Nextbots, and non-humanoid entities.
 - Eliminates **RPD (Raw Path Desync)** issues at high `WalkSpeed`—including **SOR (Stale Origin Rewind)** and **LPP (Lateral Ping-Pong)**—via bisector waypoint trimming and straight-corridor lookahead.
 - Self-contained visual debugging using `SphereHandleAdornment`s (no external folders or templates required in the Standard Edition).
 - Full documentation available [here](https://github.com/elcapykkzxd/NavPathX/blob/main/Docs.md).
 
 ## Credits
-- [ahmicy](https://github.com/ahmicy)
-  - SimplePath Creator.
+- [ahmicy](https://github.com/ahmicy) (GitHub)
+  - SimplePath Creator (`@GrayzcaIe` on Roblox).
 
-- [128Cores](https://www.roblox.com/users/622827259/profile)
+- [128Cores](https://www.roblox.com/users/622827259/profile) (Roblox)
   - SimplePath Modded Creator.
 
-- [elcapykkzxd](https://github.com/elcapykkzxd)
+- [elcapykkzxd](https://github.com/elcapykkzxd) (GitHub)
   - NavPathX Owner & Creator.
 
-- [Asdfyc123](https://www.roblox.com/users/3669138152/profile)
+- [Asdfyc123](https://www.roblox.com/users/3669138152/profile) (Roblox)
   - NavPathX Contributor.
 
-- [boydev1444](https://github.com/boydev-1444)
+- [boydev1444](https://github.com/boydev-1444) (GitHub)
   - NavPathX Contributor.
   - Taught how to design smart pathfinding systems.
 
