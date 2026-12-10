@@ -1,48 +1,60 @@
 --[[
 =======================================================================
 NavPathX Smart AI Navigation System Module - Standard Edition
-Version: 1.2.2 | Last Updated: 2026-03-07
+Version: 1.4.4 | Last Updated: 2026-12-10
 =======================================================================
 Authors:
-  - @Papisteve79 (Lead Developer)
-  - @Asdfyc123 (Helper)
-  - @xXPRO2929_XDXx (Helper/Inspiration)
+- @Papisteve79 (Lead Developer)
+- @Asdfyc123 (Helper)
+- @boydev1444 (Helper/Inspiration)
 
 Open-Source Helpers:
-  - @GrayzcaIe (SimplePath Creator)
+- @GrayzcaIe (SimplePath Creator)
+- @128Cores (SimplePath Modded Creator)
 
 Licenses:
-  - NavPathX License: MIT
-  - SimplePath License: MIT
+- NavPathX License: MIT
+- SimplePath License: MIT
+- SimplePath Modded License: MIT
 
 Inspirations:
-  - @GrayzcaIe (SimplePath Creator)
-  - @xXPRO2929_XDXx (Inspiration/Helper)
+- @GrayzcaIe (SimplePath Creator)
+- @128Cores (SimplePath Modded Creator)
+- @boydev1444 (Inspiration/Helper)
 
 References:
-  - https://github.com/elcapykkzxd/NavPathX
-  - https://grayzcale.github.io/simplepath/ | https://github.com/grayzcale/simplepath
+- https://github.com/elcapykkzxd/NavPathX
+- https://devforum.roblox.com/t/1196762
+- https://ahmicy.github.io/simplepath/
+- https://github.com/ahmicy/simplepath
 =======================================================================
 ]]--
 
 --------[[ DEBUG ZONE ]]--------
 local Settings = {
-	TimeVariance = 0.01, -- Pathfinding delay for lag compensation (higher = less lag but slower | lower = more lag but faster)
+	CanJump = true, -- Enable/Disable NPC jumping (true = Enabled | false = Disabled)
+	UseEarlyAdvance = true, -- Advance past a vertex the bot already overshot instead of waiting for MoveToFinished (true = Enabled | false = Disabled)
+	ForceNetworkOwner = true, -- Automatically assign server network ownership (nil) once on initialization (true = Enabled | false = Disabled)
+	--FakeLatency = 0, -- Simulate latency in seconds (0 = no latency)
+	TimeVariance = 0.01, -- Minimum movement distance in studs before triggering a stuck check
+	--MinRunInterval = 0.07, -- Minimum seconds between ComputeAsync calls per agent
+	--MaxComputeTime = 0.25, -- ComputeAsync duration threshold (seconds) to detect queue saturation
+	--InfractionTimeout = 0.75, -- Cooldown in seconds applied when PathfindingService is saturated
 	ComparisonChecks = 1, -- Stuck position checks before triggering jump
-	CanJump = true -- Enable/Disable NPC jumping (true = Enabled | false = Disabled)
+	CorridorWidth = 4, -- Max sideways deviation in studs from the straight corridor line before the lookahead stops
+	CorridorLookahead = 60, -- Max forward lookahead distance in studs along straight paths (stops at corners and jumps)
+	MaxLateral = 1e3 -- Max lateral offset in studs allowed for bisector waypoint trimming (1000 = never reject)
 }
 -------------------------------------------------------------------
-local PathConfig = {}
-PathConfig.__index = PathConfig
 local scriptName = script.Name
-local function Log(Level, Msg, Condition)
+const function Log(Level, Msg, Condition)
 	local Prefix = `[{scriptName} {Level}]: `
 	if Level == "info" then
 		print(Prefix .. Msg)
 	elseif Level == "warn" then
 		warn(Prefix .. Msg)
 	elseif Level == "error" then
-		error(Prefix .. Msg, 2)
+		error(Prefix .. Msg, 3)
 	elseif Level == "assert" then
 		assert(Condition, Prefix .. Msg)
 	else
@@ -50,46 +62,198 @@ local function Log(Level, Msg, Condition)
 	end
 end
 
-local PathWaypoints = workspace.PathWaypoints
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local WaypointTemplate = ReplicatedStorage.WaypointTemplate
-local VisualWaypoint = WaypointTemplate.VisualWaypoint
-local function CreateVisualWaypoints(Waypoints: {PathWaypoint})
-	local VisualWaypoints = {}
-	for _, Waypoint: PathWaypoint in Waypoints do
-		local VisualWaypointClone = VisualWaypoint:Clone()
-		VisualWaypointClone.Position = Waypoint.Position
-		VisualWaypointClone.Locked = true
-		VisualWaypointClone.Transparency = 0
-		VisualWaypointClone.Color = (Waypoint == Waypoints[#Waypoints] and Color3.new(1, 0, 0)) or (Waypoint.Action == Enum.PathWaypointAction.Jump and Color3.fromRGB(112, 255, 172)) or (Waypoint.Action == Enum.PathWaypointAction.Walk and Color3.new(1, 1, 1))
-		VisualWaypointClone.Parent = PathWaypoints
-		table.insert(VisualWaypoints, VisualWaypointClone)
+local PathConfig = {
+	StatusType = {
+		Idle = "Idle",
+		Active = "Active"
+	},
+	ErrorType = {
+		LimitReached = "LimitReached",
+		targetUnreachable = "targetUnreachable",
+		ComputationError = "ComputationError",
+		agentStuck = "agentStuck"
+	}
+}
+
+PathConfig.__index = function(tbl, index)
+	if index == "Stopped" and not rawget(tbl, "_Humanoid") then
+		Log("error", `Attempt to use PathConfig.Stopped on a non-humanoid.`)
 	end
-	return VisualWaypoints
+	local Events = rawget(tbl, "_Events")
+	local EventWrapper = Events and Events[index]
+	if EventWrapper then
+		return EventWrapper.Event or EventWrapper.Event3
+	end
+	if index == "LastError" then
+		return rawget(tbl, "_LastError")
+	elseif index == "Status" then
+		return rawget(tbl, "_Status")
+	elseif index == "Visualize" then
+		return rawget(tbl, "_OriginalVisualize")
+	end
+	return PathConfig[index]
 end
 
-local function DestroyVisualWaypoints(Waypoints2)
-	if Waypoints2 then
-		for i, Waypoint2 in Waypoints2 do
-			if Waypoint2:IsA("BasePart") and Waypoint2:IsDescendantOf(PathWaypoints) then
-				Waypoint2:Destroy()
-				Waypoints2[i] = nil
+const function NoOp()
+	return nil
+end
+
+local DestroyedConfig = {
+	Status = PathConfig.StatusType.Idle,
+	LastError = nil,
+	Visualize = false,
+	Run = NoOp,
+	PathStop = NoOp,
+	PathDestroy = NoOp,
+	JumpFn = NoOp,
+	Unstuck = NoOp,
+	GetCurrentWaypoint = NoOp
+}
+DestroyedConfig.__index = DestroyedConfig
+DestroyedConfig.__newindex = NoOp
+
+local ActiveTasks = {}
+const function DelayTask(Seconds, fn, ...)
+	local Thread
+	Thread = task.delay(Seconds, function(...)
+		pcall(fn, ...)
+		ActiveTasks[Thread] = nil
+	end, ...)
+	ActiveTasks[Thread] = true
+	return Thread
+end
+
+local Terrain = workspace.Terrain
+const function CreateVisualPoint(Color1, Pos, Radius)
+	local Adornment = Instance.new("SphereHandleAdornment", Terrain)
+	Adornment.Adornee = Terrain
+	Adornment.AlwaysOnTop = true
+	Adornment.Color3 = Color1
+	Adornment.Radius = Radius or 0.15
+	Adornment.CFrame = CFrame.new(Pos)
+	return Adornment
+end
+
+const function DestroyVisualWaypoints(Waypoints)
+	if Waypoints then
+		for i, Waypoint in Waypoints do
+			if typeof(Waypoint) == "Instance" then
+				pcall(Waypoint.Destroy, Waypoint)
 			end
+			Waypoints[i] = nil
 		end
 	end
-	return Waypoints2
+	return Waypoints
 end
 
-local function GetNonHumanoidWaypoint(self)
-	for k = 2, #self._Waypoints do
-		if (self._Waypoints[k].Position - self._Waypoints[k - 1].Position).Magnitude > 1 then
-			return k
+const function ClearJumpMarkers(self)
+	if not self._JumpMarkers then
+		return
+	end
+	for Marker in self._JumpMarkers do
+		if Marker and Marker.Parent then
+			pcall(Marker.Destroy, Marker)
+		end
+	end
+	table.clear(self._JumpMarkers)
+	self._JumpMarkers = nil
+end
+
+PathConfig.__newindex = function(tbl2, index2, Value1)
+	if index2 == "Visualize" then
+		local IsEnabled = not not Value1
+		rawset(tbl2, "_OriginalVisualize", IsEnabled)
+		rawset(tbl2, "_Visualize", IsEnabled)
+		if not IsEnabled then
+			local VisualWaypoints = rawget(tbl2, "_VisualWaypoints")
+			if VisualWaypoints then
+				DestroyVisualWaypoints(VisualWaypoints)
+			end
+			ClearJumpMarkers(tbl2)
+		end
+		return
+	end
+	rawset(tbl2, index2, Value1)
+end
+
+const function CreateSignal()
+	local Event2 = {}
+	local Listeners = {}
+	function Event2:Connect2(fn2)
+		local Connection
+		Connection = {
+			Connected2 = true,
+			Disconnect2 = function()
+				if not Connection.Connected2 then
+					return
+				end
+				Connection.Connected2 = false
+				Listeners[Connection] = nil
+			end
+		}
+		Listeners[Connection] = fn2
+		return Connection
+	end
+	return {
+		Event3 = Event2,
+		Fire2 = function(_, ...)
+			if not next(Listeners) then
+				return false
+			end
+			local Handled = false
+			for Connection2, fn3 in table.clone(Listeners) do
+				if Connection2.Connected2 and fn3(...) then
+					Handled = true
+				end
+			end
+			return Handled
+		end,
+		Destroy2 = function()
+			table.clear(Listeners)
+		end
+	}
+end
+
+const function CreateVisualWaypoints(Waypoints2: {PathWaypoint})
+	local VisualWaypoints2 = {}
+	local Total = #Waypoints2
+	for k, Waypoint2: PathWaypoint in Waypoints2 do
+		local Color2 = if k == Total then Color3.new(1) elseif Waypoint2.Action == Enum.PathWaypointAction.Jump then Color3.fromRGB(112, 255, 172) elseif Waypoint2.Action == Enum.PathWaypointAction.Custom then Color3.fromRGB(98, 87, 255) elseif Waypoint2.Action == Enum.PathWaypointAction.Walk then Color3.new(1, 1, 1) else Color3.fromRGB(255, 139, 0)
+		table.insert(VisualWaypoints2, CreateVisualPoint(Color2, Waypoint2.Position, 0.15))
+	end
+	return VisualWaypoints2
+end
+
+const function CreateJumpMarker(self, Pos2)
+	if not self._Visualize then
+		return
+	end
+	if not self._JumpMarkers then
+		self._JumpMarkers = {}
+	end
+	local Marker2 = CreateVisualPoint(Color3.new(1, 1), Pos2, 0.35)
+	self._JumpMarkers[Marker2] = true
+	DelayTask(5, function()
+		if self._JumpMarkers then
+			self._JumpMarkers[Marker2] = nil
+		end
+		if Marker2 and Marker2.Parent then
+			pcall(Marker2.Destroy, Marker2)
+			Marker2 = nil
+		end
+	end)
+end
+
+const function GetNonHumanoidWaypoint(self)
+	for j = 2, #self._Waypoints do
+		if (self._Waypoints[j].Position - self._Waypoints[j - 1].Position).Magnitude > 1 then
+			return j
 		end
 	end
 	return 2
 end
 
-local function DisconnectMoveConnection(self)
+const function DisconnectMoveConnection(self)
 	if not getmetatable(self) then
 		return
 	end
@@ -99,113 +263,334 @@ local function DisconnectMoveConnection(self)
 	end
 end
 
-local function SetJumpState(self)
-	local State = self._Humanoid:GetState()
-	if State ~= Enum.HumanoidStateType.Jumping and State ~= Enum.HumanoidStateType.Freefall then
-		self._Humanoid.Jump = true
+const function CancelThreads(Thread2)
+	if Thread2 then
+		task.cancel(Thread2)
+		if ActiveTasks then
+			ActiveTasks[Thread2] = nil
+		end
 	end
 end
 
-local function MoveAgent(self)
-	if Settings.CanJump and (self._Waypoints[self._CurrentWaypoint].Action == Enum.PathWaypointAction.Jump or self._Waypoints[self._CurrentWaypoint].Label == "Jump" or not self._target) then
-		SetJumpState(self)
+const function JumpTo(self, JumpGoal)
+	if not self._PrimaryPart or not self._PrimaryPart.Parent or (JumpGoal - self._PrimaryPart.Position).Unit.Y < 0.1 then
+		return
+	end
+	local CurrentPos = self._PrimaryPart.Position
+	local VerticalDist = math.abs(JumpGoal.Y - CurrentPos.Y)
+	local RawJumpPower = math.sqrt(2 * workspace.Gravity * math.max(VerticalDist, 0.1))
+	local VerticalTime = (RawJumpPower / workspace.Gravity) * 2
+	local HorizontalDist = Vector3.new(JumpGoal.X - CurrentPos.X, 0, JumpGoal.Z - CurrentPos.Z).Magnitude
+	local HorizontalTime = HorizontalDist / math.max(self._Humanoid.WalkSpeed, 1)
+	local SpeedCompensation = math.max(HorizontalTime / VerticalTime, 1)
+	local PredictedJumpPower = math.clamp(RawJumpPower * SpeedCompensation, 25, 220)
+	local JumpDelay = math.clamp(math.max((PredictedJumpPower / workspace.Gravity) * 2, HorizontalDist / math.max(self._Humanoid.WalkSpeed, 1)) + 0.3, 0.5, 3)
+	if not self._IsJumping then
+		self._LastJumpPower = self._Humanoid.JumpPower
+	end
+	local PreJumpPower = self._LastJumpPower
+	const function EndJump()
+		self._IsJumping = false
+		self._JumpThread = nil
+		if self._OnJumpEnd then
+			self._OnJumpEnd(PreJumpPower)
+		end
+	end
+	self._IsJumping = true
+	self._Humanoid.JumpPower = PredictedJumpPower + 10
+	self._Humanoid.Jump = true
+	CreateJumpMarker(self, CurrentPos)
+	CancelThreads(self._JumpThread)
+	self._JumpThread = nil
+	self._JumpThread = DelayTask(JumpDelay, function()
+		const State = self._Humanoid:GetState()
+		if State == Enum.HumanoidStateType.Jumping or State == Enum.HumanoidStateType.Freefall then
+			self._JumpThread = DelayTask(0.5, EndJump)
+		else
+			EndJump()
+		end
+	end)
+end
+
+const function SetJumpState(self, targetWaypoint)
+	if not self._PrimaryPart or not self._PrimaryPart.Parent then
+		return
+	end
+	const State2 = self._Humanoid:GetState()
+	if State2 == Enum.HumanoidStateType.Jumping or State2 == Enum.HumanoidStateType.Freefall then
+		return
+	end
+	local Point = self._Waypoints[targetWaypoint]
+	local raycastResult = Point and workspace:Raycast(Point.Position, Vector3.new(0, -10, 0), self._RaycastParams)
+	if not Point or (raycastResult and raycastResult.Material == Enum.Material.Water) then
+		self._Humanoid.Jump = true
+		CreateJumpMarker(self, self._PrimaryPart.Position)
+		return
+	end
+	JumpTo(self, Point.Position)
+end
+
+const function MoveAgent(self)
+	if self._Settings.CanJump and (self._Waypoints[self._CurrentWaypoint].Action == Enum.PathWaypointAction.Jump or self._Waypoints[self._CurrentWaypoint].Label == "Jump" or not self._target) then
+		self:JumpFn()
 	end
 	self._Humanoid:MoveTo(self._Waypoints[self._CurrentWaypoint].Position)
 end
 
-local function MoveToFinish(self, Reached)
+const function DeclareError(self, ErrorType)
+	self._LastError = ErrorType
+	return self._Events.Error:Fire2(ErrorType)
+end
+
+const function InvokeWaypointReached(self)
+	local LastWaypoint = self._Waypoints[self._CurrentWaypoint - 1]
+	local NextWaypoint = self._Waypoints[self._CurrentWaypoint]
+	self._Events.WaypointReached:Fire(self._agent, LastWaypoint, NextWaypoint)
+end
+
+const function EndPathing(self)
+	DisconnectMoveConnection(self)
+	self._count = 0
+	self._Status = PathConfig.StatusType.Idle
+	self._VisualWaypoints = DestroyVisualWaypoints(self._VisualWaypoints)
+end
+
+const function GetCorridorTargetIndex(Waypoints3: {PathWaypoint}, MaxDistance, MaxWidth, StartIndex)
+	MaxWidth = math.max(MaxWidth, 0.1)
+	local From = StartIndex or 2
+	local count = #Waypoints3
+	if From >= count then
+		return count
+	end
+	local BasePosition = Waypoints3[From - 1].Position
+	local FirstSegment = Waypoints3[From].Position - BasePosition
+	if FirstSegment.Magnitude <= 0.01 then
+		return From
+	end
+	local targetIdx = From
+	local BaseDirection = FirstSegment.Unit
+	local AccumulatedDistance = FirstSegment.Magnitude
+	for n = From, count do
+		if Waypoints3[n].Action == Enum.PathWaypointAction.Jump or Waypoints3[n].Label == "Jump" then
+			targetIdx = math.max(From, n - 1)
+			break
+		end
+		if n == count or AccumulatedDistance >= MaxDistance then
+			break
+		end
+		local Segment = Waypoints3[n + 1].Position - Waypoints3[n].Position
+		local SegmentLen = Segment.Magnitude
+		if SegmentLen <= 0.01 then
+			targetIdx = n + 1
+			continue
+		end
+		if Segment.Unit:Dot(BaseDirection) <= 0.94 then
+			break
+		end
+		local Off = Waypoints3[n + 1].Position - BasePosition
+		if (Off - BaseDirection * Off:Dot(BaseDirection)).Magnitude > MaxWidth then
+			break
+		end
+		AccumulatedDistance += SegmentLen
+		targetIdx = n + 1
+	end
+	return targetIdx
+end
+
+const function MoveToFinish(self, WaypointReached)
 	if not getmetatable(self) or not self._Waypoints then
 		return
 	end
 	if not self._Humanoid then
-		if Reached and self._CurrentWaypoint + 1 <= #self._Waypoints then
+		if WaypointReached and self._CurrentWaypoint + 1 <= #self._Waypoints then
+			local ExpectedWaypoints = self._Waypoints
+			InvokeWaypointReached(self)
+			if not getmetatable(self) or not self._Waypoints or self._Waypoints ~= ExpectedWaypoints then
+				return
+			end
 			self._CurrentWaypoint += 1
+		elseif WaypointReached then
+			self._VisualWaypoints = DestroyVisualWaypoints(self._VisualWaypoints)
+			self._target = nil
+			self._Events.Reached:Fire(self._agent, self._Waypoints[self._CurrentWaypoint])
 		else
 			self._VisualWaypoints = DestroyVisualWaypoints(self._VisualWaypoints)
 		end
 		return
 	end
-	if Reached and self._CurrentWaypoint + 1 <= #self._Waypoints then
-		self._CurrentWaypoint += 1
+	if WaypointReached and self._CurrentWaypoint + 1 <= #self._Waypoints then
+		local NextIndex = if self._Settings.UseEarlyAdvance and self._CurrentWaypoint + 1 < #self._Waypoints then GetCorridorTargetIndex(self._Waypoints, self._Settings.CorridorLookahead or 60, self._Settings.CorridorWidth or 4, self._CurrentWaypoint + 1) else self._CurrentWaypoint + 1
+		local ExpectedWaypoints2 = self._Waypoints
+		local ExpectedWaypoint = self._CurrentWaypoint
+		if NextIndex < #self._Waypoints then
+			InvokeWaypointReached(self)
+			if not getmetatable(self) or not self._Humanoid or self._Status ~= PathConfig.StatusType.Active or self._Waypoints ~= ExpectedWaypoints2 or self._CurrentWaypoint ~= ExpectedWaypoint then
+				return
+			end
+		end
+		self._CurrentWaypoint = NextIndex
 		MoveAgent(self)
+	elseif WaypointReached then
+		EndPathing(self)
+		self._Events.Reached:Fire(self._agent, self._Waypoints[self._CurrentWaypoint])
 	else
-		DisconnectMoveConnection(self)
-		self._VisualWaypoints = DestroyVisualWaypoints(self._VisualWaypoints)
+		EndPathing(self)
+		DeclareError(self, self.ErrorType.targetUnreachable)
 	end
 end
 
-local function ComparePosition(self)
+const function ComparePosition(self, CurrentPos2)
 	if self._CurrentWaypoint == #self._Waypoints then
 		return
 	end
-	local CurrentPosition = self._agent.PrimaryPart.Position
-	local HasMove = (CurrentPosition - self._last).Magnitude > Settings.TimeVariance
-	if HasMove then
+	local CurrentPos3 = CurrentPos2 or self._PrimaryPart.Position
+	if (CurrentPos3 - self._Last).Magnitude >= self._Settings.TimeVariance then
 		self._count = 0
-		self._lastMovedTime = tick()
+		self._LastMovedTime = os.clock()
 	else
 		self._count += 1
 	end
-	self._last = CurrentPosition
-	if self._count >= Settings.ComparisonChecks then
-		if Settings.CanJump then
-			SetJumpState(self)
+	self._Last = CurrentPos3
+	if self._count >= self._Settings.ComparisonChecks then
+		local ExpectedStatus = self._Status
+		local ExpectedWaypoints3 = self._Waypoints	
+		local ExpectedWaypoint2 = self._CurrentWaypoint
+		const Handled = DeclareError(self, self.ErrorType.agentStuck)
+		if not getmetatable(self) or not self._Humanoid or self._Waypoints ~= ExpectedWaypoints3 or self._CurrentWaypoint ~= ExpectedWaypoint2 or self._Status ~= ExpectedStatus then
+			return
+		end
+		if not Handled and self._Settings.CanJump then
+			self:JumpFn()
 		end
 	end
 end
 
-local PathfindingService = game:GetService("PathfindingService")
-function PathConfig.SetSettings(agent, agentParameters, Visualize)
-	Log("assert", debug.traceback(`agent must be a Model`), agent and agent:IsA("Model") and agent.PrimaryPart)
-	local Humanoid = agent:FindFirstChildOfClass("Humanoid")
-	Log("assert", debug.traceback(`agent must have a valid Humanoid`), Humanoid)
-	local PrimaryPart = (agent.PrimaryPart) or (Humanoid.RootPart) or (agent:FindFirstChild("HumanoidRootPart"))
-	Log("assert", debug.traceback(`agent must have a valid PrimaryPart`), PrimaryPart)
-	local State2 = Humanoid:GetState()
-	if State2 == Enum.HumanoidStateType.Dead then
-		Log("warn", `Humanoid is dead. (State: {State2.Name})`)
-		return nil
+const function GetInstancePath(Instance1)
+	local PathTable = {}
+	local CurrentInstance = Instance1
+	while CurrentInstance do
+		table.insert(PathTable, CurrentInstance.Name)
+		CurrentInstance = CurrentInstance.Parent
+	end
+	return PathTable
+end
+
+const RunService = game:GetService("RunService")
+const function ForceNetworkOwnership(self, BasePart1)
+	if not RunService:IsServer() or not self._Settings.ForceNetworkOwner then
+		return
+	end
+	self._NetworkOwnerThread = DelayTask(0.1, function()
+		self._NetworkOwnerThread = nil
+		if not getmetatable(self) or not BasePart1 or not BasePart1:IsA("BasePart") or BasePart1.Anchored or not BasePart1:IsDescendantOf(workspace) then
+			return
+		end
+		local Assigned, Reason = pcall(BasePart1.SetNetworkOwner, BasePart1, nil)
+		if not Assigned then
+			Log("warn", `Unable to assign NetworkOwner as nil to "\{{table.concat(GetInstancePath(BasePart1), ".")}\}": {Reason}`)
+		end
+	end)
+end
+
+const PathfindingService = game:GetService("PathfindingService")
+function PathConfig.SetSettings(agent, agentParameters, Visualize, Override)
+	Log("assert", debug.traceback(`agent must be a Model or BasePart`), typeof(agent) == "Instance" and (agent:IsA("Model") or agent:IsA("BasePart")))
+	local Humanoid = if agent:IsA("Model") then agent:FindFirstChildOfClass("Humanoid") else nil
+	local PrimaryPart = if agent:IsA("BasePart") then agent else (agent.PrimaryPart or (Humanoid and Humanoid.RootPart) or agent:FindFirstChild("HumanoidRootPart") or agent:FindFirstChildOfClass("BasePart"))
+	Log("assert", debug.traceback(`agent must have a valid PrimaryPart or BasePart`), PrimaryPart)
+	if Humanoid then
+		const State3 = Humanoid:GetState()
+		if State3 == Enum.HumanoidStateType.Dead then
+			Log("warn", `Humanoid is dead. (State: {State3.Name})`)
+			return nil
+		end
 	end
 	if agentParameters and type(agentParameters) ~= "table" then
 		Log("warn", `Invalid agentParameters: table expected, got {typeof(agentParameters)}`)
 	end
+	if type(Visualize) == "table" and not Override then
+		Override = Visualize
+		Visualize = false
+	end
 	local Path: Path = PathfindingService:CreatePath(agentParameters)
 	local self = setmetatable({
+		_Settings = Override or table.clone(Settings),
+		_Events = {
+			Error = CreateSignal(),
+			Blocked2 = CreateSignal(),
+			Reached = Instance.new("BindableEvent"),
+			WaypointReached = Instance.new("BindableEvent"),
+			Stopped = Instance.new("BindableEvent")
+		},
 		_agent = agent,
 		_Humanoid = Humanoid,
 		_PrimaryPart = PrimaryPart,
 		_Path = Path,
-		_Waypoints = {},
-		_CurrentWaypoint = 1,
-		_MoveConnection = nil,
 		_target = nil,
+		_OnJumpEnd = nil,
+		_JumpThread = nil,
+		_JumpMarkers = nil,
+		_RaycastParams = nil,
+		_MoveConnection = nil,
+		_DeathConnection = nil,
+		_BlockedConnection = nil,
+		_NetworkOwnerThread = nil,
+		_DestroyingConnection = nil,
+		_Status = "Idle",
+		_IsJumping = false,
 		_Visualize = Visualize or false,
 		_OriginalVisualize = Visualize or false,
+		_Waypoints = {},
 		_VisualWaypoints = {},
-		_lastMovedTime = tick(),
-		--_Time = 0,
-		_last = Vector3.new(),
 		_count = 0,
-		_BlockedConnection = nil,
-		_DeathConnection = nil
+		_RunToken = 0,
+		_StopToken = 0,
+		_AppliedToken = 0,
+		_CurrentWaypoint = 1,
+		--_Time = -math.huge,
+		--_LastPathingInfraction = -math.huge,
+		_LastMovedTime = os.clock(),
+		_Last = Vector3.new(),
+		_LastJumpPower = if Humanoid then Humanoid.JumpPower else 0
 	}, PathConfig)
-	self._BlockedConnection = self._Path.Blocked:Connect(function(blockedWaypointIdx)
-		if type(blockedWaypointIdx) ~= "number" then
-			Log("warn", `blockedWaypointIdx is not a number (type: {typeof(blockedWaypointIdx)})`)
+	for b, v in Settings do
+		if self._Settings[b] == nil then
+			self._Settings[b] = v
+		end
+	end
+	self._BlockedConnection = self._Path.Blocked:Connect(function(BlockedWaypointIdx)
+		if not getmetatable(self) or not self._agent then
 			return
 		end
-		if self._CurrentWaypoint <= blockedWaypointIdx and Settings.CanJump then
-			if tick() - (self._lastMovedTime or 0) > 0.5 then
-				SetJumpState(self)
-				local State3 = self._Humanoid:GetState()
-				if State3 ~= Enum.HumanoidStateType.Jumping and State3 ~= Enum.HumanoidStateType.Freefall then
-					self:Run(self._target)
-				end
+		if type(BlockedWaypointIdx) ~= "number" then
+			Log("warn", `BlockedWaypointIdx is not a number (type: {typeof(BlockedWaypointIdx)})`)
+			return
+		end
+		if not self._Waypoints or self._CurrentWaypoint > BlockedWaypointIdx then
+			return
+		end
+		local ExpectedStatus2 = self._Status
+		local ExpectedWaypoints4 = self._Waypoints
+		local ExpectedWaypoint3 = self._CurrentWaypoint
+		if self._Events.Blocked2:Fire2(self._agent, self._Waypoints[BlockedWaypointIdx]) or self._CurrentWaypoint ~= ExpectedWaypoint3 or self._Status ~= ExpectedStatus2 or self._Waypoints ~= ExpectedWaypoints4 or self._IsJumping then
+			return
+		end
+		if not self._Humanoid then
+			if self._target then
+				self:Run(self._target)
+			end
+			return
+		end
+		if self._Settings.CanJump and os.clock() - (self._LastMovedTime or 0) > 0.5 then
+			self:JumpFn()
+			const State4 = self._Humanoid:GetState()
+			if State4 ~= Enum.HumanoidStateType.Jumping and State4 ~= Enum.HumanoidStateType.Freefall then
+				self:Run(self._target)
 			end
 		end
 	end)
 	if Humanoid then
-		self._DeathConnection = Humanoid.Died:Connect(function()
+		self._DeathConnection = Humanoid.Died:Once(function()
 			if self._DeathConnection and self._DeathConnection.Connected then
 				self._DeathConnection:Disconnect()
 				self._DeathConnection = nil
@@ -213,32 +598,61 @@ function PathConfig.SetSettings(agent, agentParameters, Visualize)
 			if self._Visualize and self._VisualWaypoints then
 				task.wait(0.05)
 				DestroyVisualWaypoints(self._VisualWaypoints)
-				self:PathDestroy()
 			end
+			self:PathDestroy()
 		end)
 	end
+	self._DestroyingConnection = agent.Destroying:Once(function()
+		if self._DestroyingConnection and self._DestroyingConnection.Connected then
+			self._DestroyingConnection:Disconnect()
+			self._DestroyingConnection = nil
+		end
+		self:PathDestroy()
+	end)
+	local raycastParams = RaycastParams.new()
+	raycastParams.IgnoreWater = false
+	raycastParams.RespectCanCollide = true
+	raycastParams.FilterType = Enum.RaycastFilterType.Exclude
+	raycastParams:AddToFilter(agent)
+	self._RaycastParams = raycastParams
+	ForceNetworkOwnership(self, PrimaryPart)
 	return self
 end
 
-local function SafeDestroyVisualWaypoints(self)
-	if rawget(self, "_VisualWaypoints") == nil then
-		Log("warn", `Attempt to destroy visual waypoints: _VisualWaypoints is {typeof(self._VisualWaypoints)}`)
-		rawset(self, "_VisualWaypoints", {})
+function PathConfig:JumpFn()
+	if not getmetatable(self) or not self._Humanoid then
 		return
 	end
-	if self._VisualWaypoints then
-		DestroyVisualWaypoints(self._VisualWaypoints)
-		self._VisualWaypoints = nil
+	SetJumpState(self, self._CurrentWaypoint)
+end
+
+const function SafeDestroyVisualWaypoints(self)
+	if not self._VisualWaypoints then
+		rawset(self, "_VisualWaypoints", {})
 	end
+	DestroyVisualWaypoints(self._VisualWaypoints)
+	self._VisualWaypoints = nil
 end
 
 function PathConfig:PathDestroy()
 	if not getmetatable(self) then
 		return
 	end
+	self._StopToken += 1
 	DisconnectMoveConnection(self)
+	CancelThreads(self._JumpThread)
+	CancelThreads(self._NetworkOwnerThread)
 	SafeDestroyVisualWaypoints(self)
-	if rawget(self, "_Path") and self._Path then
+	ClearJumpMarkers(self)
+	for _, t in self._Events do
+		if typeof(t) == "Instance" then
+			pcall(t.Destroy, t)
+		elseif t.Destroy2 then
+			t.Destroy2()
+		end
+	end
+	self._Events = nil
+	if self._Path then
 		pcall(self._Path.Destroy, self._Path)
 		self._Path = nil
 	end
@@ -246,23 +660,133 @@ function PathConfig:PathDestroy()
 		self._BlockedConnection:Disconnect()
 		self._BlockedConnection = nil
 	end
+	if self._DeathConnection and self._DeathConnection.Connected then
+		self._DeathConnection:Disconnect()
+		self._DeathConnection = nil
+	end
+	if self._DestroyingConnection and self._DestroyingConnection.Connected then
+		self._DestroyingConnection:Disconnect()
+		self._DestroyingConnection = nil
+	end
+	self._JumpThread = nil
+	self._IsJumping = false
 	self._Humanoid = nil
 	self._PrimaryPart = nil
 	self._agent = nil
 	self._Waypoints = nil
 	self._target = nil
+	self._NetworkOwnerThread = nil
+	table.clear(self)
+	setmetatable(self, DestroyedConfig)
 end
 
 function PathConfig:PathStop()
 	if not getmetatable(self) then
 		return
 	end
-	if rawget(self, "_VisualWaypoints") == nil then
-		Log("warn", `Attempt to call PathConfig:PathStop(): _VisualWaypoints is {typeof(self._VisualWaypoints)}`)
+	if not self._Humanoid then
+		Log("error", `Attempt to call PathConfig:PathStop() on a non-humanoid.`)
+		return
+	end
+	if self._Status == PathConfig.StatusType.Idle then
+		Log("warn", `Attempt to run PathConfig:PathStop() in idle state.`)
+		return
+	end
+	if not self._VisualWaypoints then
 		rawset(self, "_VisualWaypoints", {})
 	end
-	DisconnectMoveConnection(self)
-	self._VisualWaypoints = DestroyVisualWaypoints(self._VisualWaypoints)
+	self._StopToken += 1
+	EndPathing(self)
+	self._Events.Stopped:Fire(self._agent)
+end
+
+function PathConfig:GetCurrentWaypoint()
+	if not getmetatable(self) then
+		return nil, nil
+	end
+	local Waypoints4 = rawget(self, "_Waypoints")
+	local index2 = rawget(self, "_CurrentWaypoint")
+	local Waypoint3: PathWaypoint? = Waypoints4 and index2 and Waypoints4[index2]
+	return Waypoint3 and Waypoint3.Position, index2
+end
+
+function PathConfig:Unstuck()
+	if not getmetatable(self) or not self._Humanoid or not self._PrimaryPart or not self._PrimaryPart.Parent then
+		return
+	end
+	self._Humanoid:MoveTo(self._PrimaryPart.Position + self._PrimaryPart.CFrame.LookVector * 5)
+	self:JumpFn()
+end
+
+const function GetAgentPosition(agent2, BasePart2, Humanoid2)
+	if BasePart2 and BasePart2.Parent then
+		return BasePart2.Position
+	end
+	if not agent2 or not agent2.Parent then
+		return nil
+	end
+	if agent2:IsA("BasePart") then
+		return agent2.Position
+	end
+	if agent2:IsA("Model") then
+		local BasePart3 = agent2.PrimaryPart or (Humanoid2 and Humanoid2.RootPart) or agent2:FindFirstChild("HumanoidRootPart") or agent2:FindFirstChildOfClass("BasePart")
+		return if BasePart3 and BasePart3.Parent then BasePart3.Position else nil
+	end
+	return nil
+end
+
+const function GetProjectedIndex(Waypoints5: {PathWaypoint}, Pos3)
+	local BestIndex = 2
+	local BestDistance = math.huge
+	for s = 1, #Waypoints5 - 1 do
+		local A = Waypoints5[s].Position
+		local AB = Waypoints5[s + 1].Position - A
+		local Len2 = AB:Dot(AB)
+		local T = if Len2 > 0 then math.clamp((Pos3 - A):Dot(AB) / Len2, 0, 1) else 0
+		local distance = (A + AB * T - Pos3).Magnitude
+		if distance <= BestDistance then
+			BestDistance = distance
+			BestIndex = s + 1
+		end
+	end
+	return BestIndex
+end
+
+const function TrimPassedWaypoints(Waypoints6: {PathWaypoint}, Pos4, MaxLateral2)
+	local First = 2
+	for g = 2, #Waypoints6 - 1 do
+		if Waypoints6[g].Action == Enum.PathWaypointAction.Jump or Waypoints6[g].Label == "Jump" then
+			break
+		end
+		local In1 = Waypoints6[g].Position - Waypoints6[g - 1].Position
+		local Out1 = Waypoints6[g + 1].Position - Waypoints6[g].Position
+		if In1.Magnitude <= 0.01 or Out1.Magnitude <= 0.01 then
+			continue
+		end
+		local Bisector = In1.Unit + Out1.Unit
+		if Bisector.Magnitude > 0.01 and (Pos4 - Waypoints6[g].Position):Dot(Bisector) > 0 then
+			First = g + 1
+		else
+			break
+		end
+	end
+	if First == 2 then
+		return Waypoints6, 2
+	end
+	local Result, index3
+	local A2 = Waypoints6[First - 1].Position
+	local Rel = Pos4 - A2
+	local Segment2 = Waypoints6[First].Position - A2
+	local direction = if Segment2.Magnitude > 0.01 then Segment2.Unit else Vector3.zero
+	local Lateral = (Rel - direction * Rel:Dot(direction)).Magnitude
+	if Lateral > MaxLateral2 then
+		Result = Waypoints6
+		index3 = GetProjectedIndex(Waypoints6, Pos4)
+	else
+		Result = table.move(Waypoints6, First - 1, #Waypoints6, 1, {})
+		index3 = 2
+	end
+	return Result, index3
 end
 
 export type Goal = Vector3 | BasePart
@@ -280,49 +804,105 @@ function PathConfig:Run(target: Goal?)
 		MoveToFinish(self, true)
 		return
 	end
-	if not (target and (typeof(target) == "Vector3" or target:IsA("BasePart"))) then
+	if not (typeof(target) == "Vector3" or (typeof(target) == "Instance" and target:IsA("BasePart"))) then
 		Log("warn", `target must be a valid Vector3 or BasePart.`)
 		return nil
 	end
-	--[[if os.clock() - self._Time <= self._Settings.TimeVariance and self._PrimaryPart then
-		task.wait(os.clock() - self._Time)
-		return false
-	elseif self._PrimaryPart then
-		self._Time = os.clock()
-	end]] -- Uncomment this if you feel your NPC too laggy (Also you need uncomment _Time in PathConfig.SetSettings() function)
-	local PathComputed = pcall(self._Path.ComputeAsync, self._Path, self._PrimaryPart.Position, target)
-	if not PathComputed or self._Path.Status == Enum.PathStatus.NoPath or #self._Path:GetWaypoints() < 2 then
-		self._VisualWaypoints = DestroyVisualWaypoints(self._VisualWaypoints)
+	if self._Humanoid and (self._Humanoid.Health <= 0 or self._Humanoid:GetState() == Enum.HumanoidStateType.Dead) then
+		self:PathDestroy()
 		return nil
 	end
-	if self._Humanoid:GetState() == Enum.HumanoidStateType.Freefall then
+	if (not self._PrimaryPart or not self._PrimaryPart.Parent) and self._agent and self._agent:IsA("Model") then
+		self._PrimaryPart = self._agent.PrimaryPart or (self._Humanoid and self._Humanoid.RootPart) or self._agent:FindFirstChild("HumanoidRootPart") or self._agent:FindFirstChildOfClass("BasePart")
+	end
+	local agentPos = GetAgentPosition(self._agent, self._PrimaryPart, self._Humanoid)
+	if not agentPos then
+		Log("warn", `Unable to resolve current position for agent.`)
+		self:PathDestroy()
+		return nil
+	end
+	local targetPos = typeof(target) == "Vector3" and target or target.Position
+	if self._Humanoid then
+		const State5 = self._Humanoid:GetState()
+		if State5 == Enum.HumanoidStateType.Jumping or State5 == Enum.HumanoidStateType.Freefall then
+			local raycastResult2 = workspace:Raycast(agentPos, Vector3.new(0, -10, 0), self._RaycastParams)
+			if (not raycastResult2 or raycastResult2.Distance > 10) and agentPos.Y > targetPos.Y + 10 then
+				self._StopToken += 1
+				self._VisualWaypoints = DestroyVisualWaypoints(self._VisualWaypoints)
+				self._Humanoid:MoveTo(targetPos)
+				return true
+			end
+			if State5 == Enum.HumanoidStateType.Freefall then
+				self._StopToken += 1
+				self._VisualWaypoints = DestroyVisualWaypoints(self._VisualWaypoints)
+				return true
+			end
+		end
+	end
+	--[[local Now2 = os.clock()
+	if Now2 - self._LastPathingInfraction < self._Settings.InfractionTimeout or Now2 - self._Time < self._Settings.MinRunInterval then
+		DeclareError(self, self.ErrorType.LimitReached)
+		return false
+	end
+	self._Time = Now2]]
+	self._RunToken += 1
+	local MyToken = self._RunToken
+	local MyStopToken = self._StopToken
+	local PathComputed, ComputeError = pcall(self._Path.ComputeAsync, self._Path, agentPos, targetPos)
+	--[[if self._Settings.FakeLatency > 0 then
+		task.wait(self._Settings.FakeLatency)
+	end]]
+	if not getmetatable(self) or self._StopToken ~= MyStopToken or MyToken < self._AppliedToken then
+		return nil
+	end
+	self._AppliedToken = MyToken
+	if not PathComputed then
+		Log("warn", `ComputeAsync error: {ComputeError}`)
+	end
+	--[[if os.clock() - Now2 > self._Settings.MaxComputeTime then
+		self._LastPathingInfraction = os.clock()
+	end]]
+	local ComputedWaypoints = if PathComputed and self._Path.Status ~= Enum.PathStatus.NoPath then self._Path:GetWaypoints() else nil
+	if not ComputedWaypoints or #ComputedWaypoints < 2 then
+		self._VisualWaypoints = DestroyVisualWaypoints(self._VisualWaypoints)
+		DeclareError(self, self.ErrorType.ComputationError)
+		return nil
+	end
+	if self._Humanoid and self._Humanoid:GetState() == Enum.HumanoidStateType.Freefall then
+		self._StopToken += 1
 		self._VisualWaypoints = DestroyVisualWaypoints(self._VisualWaypoints)
 		return true
 	end
+	local CurrentAgentPos = GetAgentPosition(self._agent, self._PrimaryPart, self._Humanoid) or agentPos
+	self._Status = if self._Humanoid then PathConfig.StatusType.Active else PathConfig.StatusType.Idle
 	if self._target ~= target then
 		self._target = target
 	end
-	self._Waypoints = self._Path:GetWaypoints()
-	self._CurrentWaypoint = 2
+	self._Waypoints = ComputedWaypoints
 	if self._Humanoid then
-		ComparePosition(self)
+		local TrimIdx
+		self._Waypoints, TrimIdx = TrimPassedWaypoints(self._Waypoints, CurrentAgentPos, self._Settings.MaxLateral or 1e3)
+		local targetIdx2 = if TrimIdx == 2 then GetCorridorTargetIndex(self._Waypoints, self._Settings.CorridorLookahead or 60, self._Settings.CorridorWidth or 4) else TrimIdx
+		self._CurrentWaypoint = targetIdx2 - 1
+		ComparePosition(self, CurrentAgentPos)
+		if not getmetatable(self) or self._StopToken ~= MyStopToken or MyToken < self._AppliedToken then
+			return nil
+		end
+	else
+		self._CurrentWaypoint = 2
 	end
 	DestroyVisualWaypoints(self._VisualWaypoints)
-	if self._Visualize then
-		self._VisualWaypoints = CreateVisualWaypoints(self._Waypoints)
-	else
-		self._VisualWaypoints = {}
-	end
-	self._MoveConnection = self._PrimaryPart and (self._MoveConnection or self._Humanoid.MoveToFinished:Connect(function(...)
-		MoveToFinish(self, ...)
-	end))
-	if self._PrimaryPart then
-		MoveToFinish(self, true)
+	self._VisualWaypoints = if self._Visualize then CreateVisualWaypoints(self._Waypoints) else {}
+	if self._Humanoid and not self._MoveConnection then
+		self._MoveConnection = self._Humanoid.MoveToFinished:Connect(function(WaypointReached2)
+			MoveToFinish(self, WaypointReached2)
+		end)
 	end
 	if self._Humanoid then
-		MoveAgent(self)
+		MoveToFinish(self, true)
 	elseif #self._Waypoints == 2 then
 		self._VisualWaypoints = DestroyVisualWaypoints(self._VisualWaypoints)
+		self._Events.Reached:Fire(self._agent, self._Waypoints[2])
 	else
 		self._CurrentWaypoint = GetNonHumanoidWaypoint(self)
 		MoveToFinish(self, true)
