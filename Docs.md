@@ -4,6 +4,7 @@
 </p>
 
 Complete documentation for **NavPathX v1.4.4** — A high-performance, self-contained pathfinding module for Roblox NPCs, high-speed Nextbots, and non-humanoid entities.
+
 ## Table of Contents
 - [Overview](#overview)
 - [Editions](#editions)
