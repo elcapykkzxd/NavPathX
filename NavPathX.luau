@@ -277,25 +277,20 @@ const function JumpTo(self, JumpGoal)
 		return
 	end
 	local CurrentPos = self._PrimaryPart.Position
-	local HeightDiff = JumpGoal.Y - CurrentPos.Y
+	local VerticalDist = math.max(JumpGoal.Y - CurrentPos.Y, 0.1)
+	local RawJumpPower = math.sqrt(2 * workspace.Gravity * VerticalDist)
+	local VerticalTime = (RawJumpPower / workspace.Gravity) * 2
+	local HorizontalDist = Vector3.new(JumpGoal.X - CurrentPos.X, 0, JumpGoal.Z - CurrentPos.Z).Magnitude
+	local HorizontalTime = math.min(HorizontalDist, 25) / math.max(self._Humanoid.WalkSpeed, 1)
+	local SpeedCompensation = math.max(HorizontalTime / VerticalTime, 1)
+	local PredictedJumpPower = math.clamp(RawJumpPower * SpeedCompensation, 25, 220)
+	local JumpDelay = math.clamp(math.max((PredictedJumpPower / workspace.Gravity) * 2, math.min(HorizontalDist, 25) / math.max(self._Humanoid.WalkSpeed, 1)) + 0.3, 0.5, 3)
 	if not self._IsJumping then
 		self._LastJumpPower = self._Humanoid.JumpPower
 		self._LastUseJumpPower = self._Humanoid.UseJumpPower
 	end
 	local PreJumpPower = self._LastJumpPower
 	local PreUseJumpPower = self._LastUseJumpPower
-	local RawBase = if PreUseJumpPower then PreJumpPower else math.sqrt(2 * workspace.Gravity * math.max(self._Humanoid.JumpHeight, 0.1))
-	local BaseJumpPower = math.clamp(RawBase, 50, 220)
-	local PredictedJumpPower = BaseJumpPower
-	local HorizontalDist = Vector3.new(JumpGoal.X - CurrentPos.X, 0, JumpGoal.Z - CurrentPos.Z).Magnitude
-	if HeightDiff > 0.5 then
-		local RawJumpPower = math.sqrt(2 * workspace.Gravity * HeightDiff)
-		local VerticalTime = (RawJumpPower / workspace.Gravity) * 2
-		local HorizontalTime = math.min(HorizontalDist, 25) / math.max(self._Humanoid.WalkSpeed, 1)
-		local SpeedCompensation = math.max(HorizontalTime / VerticalTime, 1)
-		PredictedJumpPower = math.clamp(RawJumpPower * SpeedCompensation, BaseJumpPower, 220) + 10
-	end
-	local JumpDelay = math.clamp(math.max((PredictedJumpPower / workspace.Gravity) * 2, math.min(HorizontalDist, 25) / math.max(self._Humanoid.WalkSpeed, 1)) + 0.3, 0.5, 3)
 	const function EndJump()
 		self._IsJumping = false
 		self._JumpThread = nil
@@ -306,7 +301,7 @@ const function JumpTo(self, JumpGoal)
 	end
 	self._IsJumping = true
 	self._Humanoid.UseJumpPower = true
-	self._Humanoid.JumpPower = PredictedJumpPower
+	self._Humanoid.JumpPower = PredictedJumpPower + 10
 	self._Humanoid.Jump = true
 	CreateJumpMarker(self, CurrentPos)
 	CancelThreads(self._JumpThread)
