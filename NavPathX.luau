@@ -1,7 +1,7 @@
 --[[
 =======================================================================
 NavPathX Smart AI Navigation System Module - Standard Edition
-Version: 1.4.4 | Last Updated: 2026-12-10
+Version: 1.4.4 | Last Updated: 2026-12-11
 =======================================================================
 Authors:
 - @Papisteve79 (Lead Developer)
@@ -277,27 +277,36 @@ const function JumpTo(self, JumpGoal)
 		return
 	end
 	local CurrentPos = self._PrimaryPart.Position
-	local VerticalDist = math.max(JumpGoal.Y - CurrentPos.Y, 0.1)
-	local RawJumpPower = math.sqrt(2 * workspace.Gravity * VerticalDist)
-	local VerticalTime = (RawJumpPower / workspace.Gravity) * 2
-	local HorizontalDist = Vector3.new(JumpGoal.X - CurrentPos.X, 0, JumpGoal.Z - CurrentPos.Z).Magnitude
-	local HorizontalTime = HorizontalDist / math.max(self._Humanoid.WalkSpeed, 1)
-	local SpeedCompensation = math.max(HorizontalTime / VerticalTime, 1)
-	local PredictedJumpPower = math.clamp(RawJumpPower * SpeedCompensation, 25, 220)
-	local JumpDelay = math.clamp(math.max((PredictedJumpPower / workspace.Gravity) * 2, HorizontalDist / math.max(self._Humanoid.WalkSpeed, 1)) + 0.3, 0.5, 3)
+	local HeightDiff = JumpGoal.Y - CurrentPos.Y
 	if not self._IsJumping then
 		self._LastJumpPower = self._Humanoid.JumpPower
+		self._LastUseJumpPower = self._Humanoid.UseJumpPower
 	end
 	local PreJumpPower = self._LastJumpPower
+	local PreUseJumpPower = self._LastUseJumpPower
+	local RawBase = if PreUseJumpPower then PreJumpPower else math.sqrt(2 * workspace.Gravity * math.max(self._Humanoid.JumpHeight, 0.1))
+	local BaseJumpPower = math.clamp(RawBase, 50, 220)
+	local PredictedJumpPower = BaseJumpPower
+	local HorizontalDist = Vector3.new(JumpGoal.X - CurrentPos.X, 0, JumpGoal.Z - CurrentPos.Z).Magnitude
+	if HeightDiff > 0.5 then
+		local RawJumpPower = math.sqrt(2 * workspace.Gravity * HeightDiff)
+		local VerticalTime = (RawJumpPower / workspace.Gravity) * 2
+		local HorizontalTime = math.min(HorizontalDist, 25) / math.max(self._Humanoid.WalkSpeed, 1)
+		local SpeedCompensation = math.max(HorizontalTime / VerticalTime, 1)
+		PredictedJumpPower = math.clamp(RawJumpPower * SpeedCompensation, BaseJumpPower, 220) + 10
+	end
+	local JumpDelay = math.clamp(math.max((PredictedJumpPower / workspace.Gravity) * 2, math.min(HorizontalDist, 25) / math.max(self._Humanoid.WalkSpeed, 1)) + 0.3, 0.5, 3)
 	const function EndJump()
 		self._IsJumping = false
 		self._JumpThread = nil
 		if self._Humanoid then
 			self._Humanoid.JumpPower = PreJumpPower
+			self._Humanoid.UseJumpPower = PreUseJumpPower
 		end
 	end
 	self._IsJumping = true
-	self._Humanoid.JumpPower = PredictedJumpPower + 10
+	self._Humanoid.UseJumpPower = true
+	self._Humanoid.JumpPower = PredictedJumpPower
 	self._Humanoid.Jump = true
 	CreateJumpMarker(self, CurrentPos)
 	CancelThreads(self._JumpThread)
@@ -440,20 +449,23 @@ const function MoveToFinish(self, WaypointReached)
 end
 
 const function ComparePosition(self, CurrentPos2)
-	if self._CurrentWaypoint == #self._Waypoints then
+	local FinalWaypoint = self._Waypoints[#self._Waypoints]
+	local CurrentPos3 = CurrentPos2 or self._PrimaryPart.Position
+	if self._CurrentWaypoint == #self._Waypoints or (FinalWaypoint and (CurrentPos3 - FinalWaypoint.Position).Magnitude <= 3) then
+		self._count = 0
+		self._Last = CurrentPos3
 		return
 	end
-	local CurrentPos3 = CurrentPos2 or self._PrimaryPart.Position
 	if (CurrentPos3 - self._Last).Magnitude >= self._Settings.TimeVariance then
 		self._count = 0
 		self._LastMovedTime = os.clock()
-	else
+	elseif os.clock() - (self._LastMovedTime or 0) >= 0.25 then
 		self._count += 1
 	end
 	self._Last = CurrentPos3
 	if self._count >= self._Settings.ComparisonChecks then
 		local ExpectedStatus = self._Status
-		local ExpectedWaypoints3 = self._Waypoints	
+		local ExpectedWaypoints3 = self._Waypoints
 		local ExpectedWaypoint2 = self._CurrentWaypoint
 		const Handled = DeclareError(self, self.ErrorType.agentStuck)
 		if not getmetatable(self) or not self._Humanoid or self._Waypoints ~= ExpectedWaypoints3 or self._CurrentWaypoint ~= ExpectedWaypoint2 or self._Status ~= ExpectedStatus then
@@ -874,11 +886,25 @@ function PathConfig:Run(target: Goal?)
 		return true
 	end
 	local CurrentAgentPos = GetAgentPosition(self._agent, self._PrimaryPart, self._Humanoid) or agentPos
-	self._Status = if self._Humanoid then PathConfig.StatusType.Active else PathConfig.StatusType.Idle
-	if self._target ~= target then
+	local WasActive = self._Status == PathConfig.StatusType.Active
+	local IsNewTarget = self._target ~= target
+	if IsNewTarget then
 		self._target = target
 	end
 	self._Waypoints = ComputedWaypoints
+	if self._Humanoid then
+		local GoalWaypoint = self._Waypoints[#self._Waypoints]
+		local HorizontalGoalDistance = if GoalWaypoint then Vector3.new(CurrentAgentPos.X - GoalWaypoint.Position.X, 0, CurrentAgentPos.Z - GoalWaypoint.Position.Z).Magnitude else math.huge
+		local VerticalGoalDistance = if GoalWaypoint then math.abs(CurrentAgentPos.Y - GoalWaypoint.Position.Y) else math.huge
+		if HorizontalGoalDistance <= 3 and VerticalGoalDistance <= 6 then
+			EndPathing(self)
+			if WasActive or IsNewTarget then
+				self._Events.Reached:Fire(self._agent, GoalWaypoint)
+			end
+			return true
+		end
+	end
+	self._Status = if self._Humanoid then PathConfig.StatusType.Active else PathConfig.StatusType.Idle
 	if self._Humanoid then
 		local TrimIdx
 		self._Waypoints, TrimIdx = TrimPassedWaypoints(self._Waypoints, CurrentAgentPos, self._Settings.MaxLateral or 1e3)
