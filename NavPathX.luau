@@ -273,12 +273,12 @@ const function CancelThreads(Thread2)
 end
 
 const function JumpTo(self, JumpGoal)
-	if not self._PrimaryPart or not self._PrimaryPart.Parent or (JumpGoal - self._PrimaryPart.Position).Unit.Y < 0.1 then
+	if not self._PrimaryPart or not self._PrimaryPart.Parent then
 		return
 	end
 	local CurrentPos = self._PrimaryPart.Position
-	local VerticalDist = math.abs(JumpGoal.Y - CurrentPos.Y)
-	local RawJumpPower = math.sqrt(2 * workspace.Gravity * math.max(VerticalDist, 0.1))
+	local VerticalDist = math.max(JumpGoal.Y - CurrentPos.Y, 0.1)
+	local RawJumpPower = math.sqrt(2 * workspace.Gravity * VerticalDist)
 	local VerticalTime = (RawJumpPower / workspace.Gravity) * 2
 	local HorizontalDist = Vector3.new(JumpGoal.X - CurrentPos.X, 0, JumpGoal.Z - CurrentPos.Z).Magnitude
 	local HorizontalTime = HorizontalDist / math.max(self._Humanoid.WalkSpeed, 1)
@@ -292,8 +292,8 @@ const function JumpTo(self, JumpGoal)
 	const function EndJump()
 		self._IsJumping = false
 		self._JumpThread = nil
-		if self._OnJumpEnd then
-			self._OnJumpEnd(PreJumpPower)
+		if self._Humanoid then
+			self._Humanoid.JumpPower = PreJumpPower
 		end
 	end
 	self._IsJumping = true
