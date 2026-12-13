@@ -3,7 +3,7 @@
 </p>
 <h1 align="center">NavPathX</h1>
 
-- A forked and optimized upgrade to [SimplePath](https://github.com/ahmicy/simplepath) (GitHub repository), built to outperform the original across any use case—delivering cleaner, more reliable pathfinding for standard low-speed NPCs as well as high-speed Nextbots and non-humanoid entities.
+- A forked and optimized version of [SimplePath](https://github.com/ahmicy/simplepath) (GitHub repository), built for zombies, slow and fast NPCs, Nextbots, and non-humanoid agents.
 - Resolves **RPD (Raw Path Desync)** at high `WalkSpeed`—eliminating **SOR (Stale Origin Rewind)** and **LPP (Lateral Ping-Pong)** while reducing **WPO (Waypoint Overshoot)** by ~75%—via bisector waypoint trimming, straight-corridor lookahead, and corner anticipation.
 - Self-contained visual debugging using `SphereHandleAdornment`s (no external folders or templates required in the Standard Edition).
 - Full documentation available [here](https://github.com/elcapykkzxd/NavPathX/blob/main/Docs.md).
