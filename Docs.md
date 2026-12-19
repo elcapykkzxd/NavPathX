@@ -44,7 +44,7 @@ Complete documentation for **NavPathX v1.4.4** — A high-performance, self-cont
 NavPathX is a heavily reworked fork of [SimplePath](https://github.com/ahmicy/simplepath) (GitHub repository) built to handle both standard NPCs and high-speed pursuit AI (`WalkSpeed` 60–100+) without losing accuracy or responsiveness.
 
 ### Key Features
-- **High-Speed Stability (Anti-SOR & Anti-LPP):** Uses bisector waypoint trimming (`TrimPassedWaypoints`) and straight-corridor lookahead (`GetCorridorTargetIndex`) so fast agents never snap backward to stale origins or zigzag on straightaways when `ComputeAsync` resolves under latency.
+- **High-Speed Stability (Anti-SOR, Anti-LPP & Anti-WPO):** Uses bisector waypoint trimming (`TrimPassedWaypoints`) and straight-corridor lookahead (`GetCorridorTargetIndex`) so fast agents never snap backward to stale origins or zigzag on straightaways when `ComputeAsync` resolves under latency, and corner anticipation reduces overshoot at vertices. See the [failure modes table](./README.md#failure-modes-at-high-speed) for where each behavior comes from.
 - **Physics-Predicted Jumping:** Dynamically calculates required `JumpPower` from vertical height, horizontal distance, `WalkSpeed`, and `workspace.Gravity`, restoring original `JumpPower` upon landing.
 - **Zero External Dependencies:** Visual debugging renders natively via `SphereHandleAdornment`s on `workspace.Terrain`—no setup folders or template parts required.
 - **Concurrency & Lifecycle Safe:** Uses execution/stop tokens (`_RunToken`, `_StopToken`, `_AppliedToken`) to prevent stale path computations from overwriting newer routes, plus a post-destroy no-op metatable (`DestroyedConfig`) so stale references never throw errors.
@@ -283,8 +283,8 @@ local Settings = {
 | `ForceNetworkOwner` | `boolean` | `true` | Automatically assigns server network ownership (`nil`) once on initialization |
 | `TimeVariance` | `number` | `0.01` | Minimum movement distance (in studs) required between checks to avoid incrementing the stuck counter |
 | `ComparisonChecks` | `number` | `1` | Consecutive stationary checks required before firing `agentStuck` and triggering a jump |
-| `CorridorWidth` | `number` | `4` | Max sideways deviation (in studs) allowed before straight-corridor lookahead stops |
-| `CorridorLookahead` | `number` | `60` | Max forward lookahead distance (in studs) along straight segments (stops before corners and jumps) |
+| `CorridorWidth` | `number` | `4` | Max sideways deviation (in studs) allowed before straight-corridor lookahead stops. The navmesh hugs corners with little clearance, so a wide corridor lets the agent take shortcuts that can clip them; use a small value (about `1.5`) for fast agents |
+| `CorridorLookahead` | `number` | `60` | Max forward lookahead distance (in studs) along straight segments (stops before corners and jumps). Higher values reduce corner overshoot; low values follow the path vertex by vertex |
 | `MaxLateral` | `number` | `1000` | Max lateral offset (in studs) allowed when trimming passed waypoints via segment bisectors |
 
 **Per-Instance Override Example:**
@@ -597,6 +597,15 @@ path.Visualize = false -- Immediately clear all waypoints and jump markers
 - **Pass `BasePart` directly when tracking moving targets:** Calling `path:Run(targetHRP)` allows NavPathX to resolve the latest `.Position` right before `ComputeAsync` runs.
 - **Let lifecycle hooks handle cleanup:** NavPathX automatically cleans up on `Humanoid.Died` and `agent.Destroying`. Only call `path:PathDestroy()` manually if you are detaching pathfinding from a living agent.
 - **Tune `CorridorLookahead` to map geometry:** The default `60` studs works great for open arenas and long hallways; lower it to `20–30` in tight mazes with frequent turns.
+- **Keep `CorridorWidth` small for fast agents:** The navmesh hugs corners with little clearance, and the corridor lets the agent skip intermediate vertices and travel up to `CorridorWidth` studs away from the path. A wide corridor can therefore cut a corner and crash into it, always at the same spots of the same map. Tests with fast agents (`WalkSpeed` around 60) showed this trade-off between `CorridorLookahead` and `CorridorWidth`:
+
+  | `CorridorLookahead` / `CorridorWidth` | Result |
+  |---|---|
+  | `10` / `4` | No corner collisions, but overshoot (WPO) is aggressive under latency or with many agents |
+  | `60` / `4` | Very little overshoot, but agents frequently crash into the same corners |
+  | `60` / `1.5` | No corner collisions and near-zero overshoot |
+
+  Start from `CorridorLookahead = 60` and `CorridorWidth = 1.5` for nextbots and raise the width only on open maps where corners are not an issue.
 - **Disable `Visualize` in live servers:** Always leave `Visualize = false` in production builds to avoid creating adornments every recalculation.
 
 ---
@@ -620,6 +629,13 @@ path.Visualize = false -- Immediately clear all waypoints and jump markers
 ### NPC Oscillates or Zigzags at High `WalkSpeed`
 1. Ensure `Settings.UseEarlyAdvance = true` and `Settings.MaxLateral = 1e3` are enabled (default in `v1.4.4`).
 2. Verify `ForceNetworkOwner = true` so client physics ownership isn't fighting server `MoveTo` calls.
+
+### NPC Crashes Into or Clips Corners
+1. Lower `Settings.CorridorWidth` (for example to `1.5`) so the shortcut stays close to the navmesh path.
+2. If it still clips corners, lower `Settings.CorridorLookahead`; note that very low values make corner overshoot more aggressive (see [Best Practices](#best-practices)).
+
+### NPC Slides Past Corners and Loops Back (Overshoot)
+At high `WalkSpeed` the agent's momentum and sliding (`CustomPhysicalProperties`) carry it past a vertex before `Humanoid.MoveToFinished` fires. This comes from how `Humanoid:MoveTo` works at high speed, not from NavPathX. Keep `UseEarlyAdvance = true` with a high `CorridorLookahead` to reduce it; the remaining overshoot is physical inertia.
 
 ### Visual Waypoints Not Appearing
 1. Confirm `Visualize` was passed as `true` in `SetSettings()` or set via `path.Visualize = true`.
