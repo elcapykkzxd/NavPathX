@@ -4,9 +4,26 @@
 <h1 align="center">NavPathX</h1>
 
 - A forked and optimized version of [SimplePath](https://github.com/ahmicy/simplepath) (GitHub repository), built for all kinds of AI—whether slow or fast NPCs, zombies, Nextbots, node entities, or non-humanoid agents.
-- Resolves **RPD (Raw Path Desync)** at high `WalkSpeed`—eliminating **SOR (Stale Origin Rewind)** and **LPP (Lateral Ping-Pong)** while reducing **WPO (Waypoint Overshoot)** by ~75%—via bisector waypoint trimming, straight-corridor lookahead, and corner anticipation.
+- Tackles **RPD (Raw Path Desync)** at high `WalkSpeed`: eliminates **SOR (Stale Origin Rewind)**, eliminates **LPP (Lateral Ping-Pong)** and reduces **WPO (Waypoint Overshoot)** by ~75%—via bisector waypoint trimming, straight-corridor lookahead, and corner anticipation.
+- Only SOR comes from SimplePath. LPP and WPO are not SimplePath bugs: they come from following `PathfindingService` waypoints at high speed, so a plain PathfindingService agent shows them too (see [Failure modes](#failure-modes-at-high-speed)).
 - Self-contained visual debugging using `SphereHandleAdornment`s (no external folders or templates required in the Standard Edition).
 - Full documentation available [here](https://github.com/elcapykkzxd/NavPathX/blob/main/Docs.md).
+
+## Failure modes at high speed
+At high `WalkSpeed` (60–100+) a path agent covers dozens of studs while `ComputeAsync` is still resolving, and it reaches vertices faster than the native `MoveToFinished` event can react. This umbrella problem is called **RPD (Raw Path Desync)**: the desynchronization between continuous movement and a discrete, asynchronous ("raw") path. It shows up as three distinct behaviors:
+
+| Name | What you see | Origin | NavPathX |
+| --- | --- | --- | --- |
+| **SOR** (Stale Origin Rewind) | The agent turns around and runs back toward where it was a moment ago every time a new path arrives. | **SimplePath-derived.** SimplePath resets the waypoint index after every recompute (`_CurrentWaypoint = 2`) while the new path still starts at the old origin. Agents that follow the path without that reset do not show it. | Eliminated (bisector waypoint trimming) |
+| **LPP** (Lateral Ping-Pong) | Left-right zigzag on straight stretches. | **Native** to following PathfindingService waypoints: aiming at a vertex a few studs ahead turns a small lateral error into a sharp steering correction. | Eliminated (corridor lookahead) |
+| **WPO** (Waypoint Overshoot) | The agent slides past a corner vertex and loops back to touch it. | **Native** (reproduced with a plain PathfindingService agent following a raw, never-updated path). Caused by high-speed momentum, sliding (`CustomPhysicalProperties`) and the timing of `Humanoid.MoveToFinished`. | Reduced by ~75% (corner anticipation); the remaining overshoot is physical inertia and cannot be fully removed from the movement model |
+
+## Tuning the corridor lookahead
+`CorridorLookahead` and `CorridorWidth` (Early Advance) control how far the agent aims ahead along a straight corridor:
+
+- **`CorridorLookahead`:** higher values skip more intermediate vertices and keep overshoot low even under latency or with many agents. Low values (around 10) make the agent follow the path vertex by vertex, which is safe near walls but makes WPO more aggressive when paths are raw.
+- **`CorridorWidth`:** the maximum sideways deviation (in studs) allowed between the skipped vertices and the straight line. The navmesh hugs corners with only about `AgentRadius` of clearance, so a wide corridor can make the agent cut a corner and hit it, always at the same corners of the same map.
+- **Tested for fast agents:** `CorridorLookahead = 60` with `CorridorWidth = 1.5` gave no corner collisions and near-zero WPO. `60` with the default `4` also had very little WPO, but agents crashed into corners frequently.
 
 ## Credits
 - [ahmicy](https://github.com/ahmicy) (GitHub)
