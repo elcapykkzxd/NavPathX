@@ -41,7 +41,7 @@ local Settings = {
 	--MaxComputeTime = 0.25, -- ComputeAsync duration threshold (seconds) to detect queue saturation
 	--InfractionTimeout = 0.75, -- Cooldown in seconds applied when PathfindingService is saturated
 	ComparisonChecks = 1, -- Stuck position checks before triggering jump
-	CorridorWidth = 4, -- Max sideways deviation in studs from the straight corridor line before the lookahead stops
+	CorridorWidth = 1.5, -- Max sideways deviation in studs from the straight corridor line before the lookahead stops
 	CorridorLookahead = 60, -- Max forward lookahead distance in studs along straight paths (stops at corners and jumps)
 	MaxLateral = 1e3 -- Max lateral offset in studs allowed for bisector waypoint trimming (1000 = never reject)
 }
