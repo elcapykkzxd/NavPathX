@@ -80,15 +80,15 @@ At high `WalkSpeed` (60–100+) an agent covers dozens of studs while `ComputeAs
 
 ## Editions
 NavPathX ships in two specialized editions:
-1. **`NavPathX.lua` (Standard Edition):** Full autonomous movement controller for `Humanoid` NPCs and Nextbots (`MoveTo` management, corridor lookahead, bisector trimming, smart physics jumps, freefall handling, and automatic server network ownership). Also supports basic non-humanoid waypoint stepping.
-2. **`NavPathX.Non-Humanoid.lua` (Non-Humanoid Edition):** Lightweight path solver tailored for custom movement loops (`RunService.Heartbeat`, `CFrame` interpolation, physics movers, etc.) without a `Humanoid`. Exposes `path.Version` (`_Version`) for live repath detection, `AdvanceWaypoint()`, `CheckStuck()`, and optional `CustomFolder` waypoint grouping.
+1. **`NavPathX.luau` (Standard Edition):** Full autonomous movement controller for `Humanoid` NPCs and Nextbots (`MoveTo` management, corridor lookahead, bisector trimming, smart physics jumps, freefall handling, and automatic server network ownership). Also supports basic non-humanoid waypoint stepping.
+2. **`NavPathX.Non-Humanoid.luau` (Non-Humanoid Edition):** Lightweight path solver tailored for custom movement loops (`RunService.Heartbeat`, `CFrame` interpolation, physics movers, etc.) without a `Humanoid`. Exposes `path.Version` (`_Version`) for live repath detection, `AdvanceWaypoint()`, `CheckStuck()`, and optional `CustomFolder` waypoint grouping.
 
 ---
 
 ## Installation
 
 ### Step 1: Download the Module
-Download `NavPathX.lua` (and/or `NavPathX.Non-Humanoid.lua`) from the [GitHub Releases](https://github.com/elcapykkzxd/NavPathX/releases) page.
+Download `NavPathX.luau` (and/or `NavPathX.Non-Humanoid.luau`) from the [GitHub Releases](https://github.com/elcapykkzxd/NavPathX/releases) page.
 
 ### Step 2: Place in Your Game
 Insert the `ModuleScript` into `ServerScriptService` or `ReplicatedStorage`:
@@ -225,7 +225,7 @@ local waypointPos, waypointIndex = path:GetCurrentWaypoint()
 ---
 
 ### Non-Humanoid Edition Methods
-When using `NavPathX.Non-Humanoid.lua`:
+When using `NavPathX.Non-Humanoid.luau`:
 * **`path:AdvanceWaypoint()`**: Advances `_CurrentWaypoint` when your custom movement loop reaches the current node, firing `WaypointReached` and `Reached` at the end of the path.
 * **`path:CheckStuck()`**: Compares current agent position against `TimeVariance` and `ComparisonChecks`, firing `Error` (`agentStuck`) if stalled.
 * **`path.Version` (`_Version`)**: Integer counter that increments every time a new path is computed or recalculated on `Path.Blocked`. Check `if path.Version ~= lastVersion` inside your `Heartbeat` loop to hot-swap waypoints mid-movement.
@@ -282,7 +282,7 @@ end)
 ## Configuration
 
 ### Control Panel Settings
-Located at the top of `NavPathX.lua`. Can be modified globally or overridden per agent via the 4th argument of `NavPathX.SetSettings()`:
+Located at the top of `NavPathX.luau`. Can be modified globally or overridden per agent via the 4th argument of `NavPathX.SetSettings()`:
 
 ```lua
 local Settings = {
@@ -549,7 +549,7 @@ end
 ```
 
 ### Non-Humanoid Entity Movement
-Using `NavPathX.Non-Humanoid.lua` with `path.Version` to react to live repaths when obstacles block the route:
+Using `NavPathX.Non-Humanoid.luau` with `path.Version` to react to live repaths when obstacles block the route:
 ```lua
 local RunService = game:GetService("RunService")
 local NavPathX = require(game.ServerScriptService["NavPathX Non-Humanoid"])
@@ -671,7 +671,7 @@ At high `WalkSpeed` the agent's momentum and sliding (`CustomPhysicalProperties`
 ## FAQ
 
 **Q: Can I use NavPathX with non-humanoid NPCs or moving parts?**  
-A: Yes. Use **`NavPathX.Non-Humanoid.lua`** for custom `CFrame` or physics-driven entities (with `path.Version` for live repath tracking), or pass a `BasePart` / non-humanoid `Model` directly to the Standard Edition.
+A: Yes. Use **`NavPathX.Non-Humanoid.luau`** for custom `CFrame` or physics-driven entities (with `path.Version` for live repath tracking), or pass a `BasePart` / non-humanoid `Model` directly to the Standard Edition.
 
 **Q: Does NavPathX work with both R6 and R15 rigs?**  
 A: Yes, it supports R6, R15, and custom rigs.
