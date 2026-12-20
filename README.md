@@ -5,7 +5,7 @@
 
 - A forked and optimized version of [SimplePath](https://github.com/ahmicy/simplepath) (GitHub repository), built for all kinds of AI—whether slow or fast NPCs, zombies, Nextbots, node entities, or non-humanoid agents.
 - Tackles **RPD (Raw Path Desync)** at high `WalkSpeed`: eliminates **SOR (Stale Origin Rewind)**, eliminates **LPP (Lateral Ping-Pong)** and reduces **WPO (Waypoint Overshoot)** by ~75%—via bisector waypoint trimming, straight-corridor lookahead, and corner anticipation.
-- Only SOR comes from SimplePath. LPP and WPO are not SimplePath bugs: they come from following `PathfindingService` waypoints at high speed, so a plain PathfindingService agent shows them too (see [Failure modes](#failure-modes-at-high-speed)).
+- Only SOR comes from SimplePath. WPO (and, apparently, LPP) are not SimplePath bugs: they come from following `PathfindingService` waypoints at high speed, so a plain PathfindingService agent shows them too (see [Failure modes](#failure-modes-at-high-speed)).
 - Self-contained visual debugging using `SphereHandleAdornment`s (no external folders or templates required in the Standard Edition).
 - Full documentation available [here](https://github.com/elcapykkzxd/NavPathX/blob/main/Docs.md).
 
@@ -15,8 +15,10 @@ At high `WalkSpeed` (60–100+) a path agent covers dozens of studs while `Compu
 | Name | What you see | Origin | NavPathX |
 | --- | --- | --- | --- |
 | **SOR** (Stale Origin Rewind) | The agent turns around and runs back toward where it was a moment ago every time a new path arrives. | **SimplePath-derived.** SimplePath resets the waypoint index after every recompute (`_CurrentWaypoint = 2`) while the new path still starts at the old origin. Agents that follow the path without that reset do not show it. | Eliminated (bisector waypoint trimming) |
-| **LPP** (Lateral Ping-Pong) | Left-right zigzag on straight stretches. | **Native** to following PathfindingService waypoints: aiming at a vertex a few studs ahead turns a small lateral error into a sharp steering correction. | Eliminated (corridor lookahead) |
+| **LPP** (Lateral Ping-Pong) | Left-right zigzag on straight stretches. | **Appears to be native** to following PathfindingService waypoints: aiming at a vertex a few studs ahead turns a small lateral error into a sharp steering correction. | Eliminated (corridor lookahead) |
 | **WPO** (Waypoint Overshoot) | The agent slides past a corner vertex and loops back to touch it. | **Native** (reproduced with a plain PathfindingService agent following a raw, never-updated path). Caused by high-speed momentum, sliding (`CustomPhysicalProperties`) and the timing of `Humanoid.MoveToFinished`. | Reduced by ~75% (corner anticipation); the remaining overshoot is physical inertia and cannot be fully removed from the movement model |
+
+Full explanation of each behavior, the settings that control it and tuning tips: [Docs.md → High-Speed Failure Modes](./Docs.md#high-speed-failure-modes-rpd-sor-lpp-wpo).
 
 ## Credits
 - [ahmicy](https://github.com/ahmicy) (GitHub)
