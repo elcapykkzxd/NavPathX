@@ -7,6 +7,7 @@ Complete documentation for **NavPathX v1.4.4** — A high-performance, self-cont
 
 ## Table of Contents
 - [Overview](#overview)
+- [High-Speed Failure Modes (RPD, SOR, LPP, WPO)](#high-speed-failure-modes-rpd-sor-lpp-wpo)
 - [Editions](#editions)
 - [Installation](#installation)
 - [Quick Start](#quick-start)
@@ -44,12 +45,36 @@ Complete documentation for **NavPathX v1.4.4** — A high-performance, self-cont
 NavPathX is a heavily reworked fork of [SimplePath](https://github.com/ahmicy/simplepath) (GitHub repository) built to handle both standard NPCs and high-speed pursuit AI (`WalkSpeed` 60–100+) without losing accuracy or responsiveness.
 
 ### Key Features
-- **High-Speed Stability (Anti-SOR, Anti-LPP & Anti-WPO):** Uses bisector waypoint trimming (`TrimPassedWaypoints`) and straight-corridor lookahead (`GetCorridorTargetIndex`) so fast agents never snap backward to stale origins or zigzag on straightaways when `ComputeAsync` resolves under latency, and corner anticipation reduces overshoot at vertices. See the [failure modes table](./README.md#failure-modes-at-high-speed) for where each behavior comes from.
+- **High-Speed Stability (Anti-SOR, Anti-LPP & Anti-WPO):** Uses bisector waypoint trimming (`TrimPassedWaypoints`) and straight-corridor lookahead (`GetCorridorTargetIndex`) so fast agents never snap backward to stale origins or zigzag on straightaways when `ComputeAsync` resolves under latency, and corner anticipation reduces overshoot at vertices. See [High-Speed Failure Modes](#high-speed-failure-modes-rpd-sor-lpp-wpo) for what each one is and where it comes from.
 - **Physics-Predicted Jumping:** Dynamically calculates required `JumpPower` from vertical height, horizontal distance, `WalkSpeed`, and `workspace.Gravity`, restoring original `JumpPower` upon landing.
 - **Zero External Dependencies:** Visual debugging renders natively via `SphereHandleAdornment`s on `workspace.Terrain`—no setup folders or template parts required.
 - **Concurrency & Lifecycle Safe:** Uses execution/stop tokens (`_RunToken`, `_StopToken`, `_AppliedToken`) to prevent stale path computations from overwriting newer routes, plus a post-destroy no-op metatable (`DestroyedConfig`) so stale references never throw errors.
 - **Model & BasePart Support:** Works out of the box with `Humanoid` rigs, non-humanoid `Model`s, and standalone `BasePart`s.
 - **Per-Instance Overrides & Interceptable Signals:** Clone and override `Settings` per agent, and intercept `Error` or `Blocked2` signals to customize recovery behavior.
+
+## High-Speed Failure Modes (RPD, SOR, LPP, WPO)
+At high `WalkSpeed` (60–100+) an agent covers dozens of studs while `ComputeAsync` is still resolving, and it reaches vertices faster than `Humanoid.MoveToFinished` can react. The result is **RPD (Raw Path Desync)**: the agent keeps moving along a "raw" path, one computed from a position the agent left a while ago. RPD is inherent to following `PathfindingService` waypoints, and it shows up as three distinct behaviors. NavPathX has a dedicated mechanism for each one:
+
+| Behavior | Origin | Controlled by | Result in NavPathX |
+|----------|--------|---------------|--------------------|
+| **SOR** (Stale Origin Rewind) | SimplePath-derived | `MaxLateral` (bisector trimming) | Eliminated |
+| **LPP** (Lateral Ping-Pong) | Appears to be native | `UseEarlyAdvance`, `CorridorLookahead` | Eliminated on straights |
+| **WPO** (Waypoint Overshoot) | Native | `UseEarlyAdvance`, `CorridorLookahead`, `CorridorWidth` | Reduced by ~75% |
+
+### SOR (Stale Origin Rewind)
+- **What you see:** every time a new path arrives, the agent turns around and runs back toward where it was when the computation started, over ground it already covered. It gets worse with more latency and more agents.
+- **Why it happens:** the first waypoint of the new path is born at the old origin. SimplePath resets the waypoint index after every recompute (`_CurrentWaypoint = 2`), so the first waypoints the agent targets are already behind it. The agent turns toward them, and the next recompute repeats the cycle. Agents that follow a path without that reset do not show SOR.
+- **How NavPathX handles it:** `TrimPassedWaypoints` runs right after `GetWaypoints()`, discards the waypoints the agent has already passed (using the plane of each corner's bisector) and starts movement at the first one still ahead. `MaxLateral` is the maximum sideways offset allowed for that trimming (`1000` = never reject). `Jump` waypoints are respected.
+
+### LPP (Lateral Ping-Pong)
+- **What you see:** a left-right zigzag on straight stretches.
+- **Why it happens:** the agent aims at a vertex only a few studs ahead (`WaypointSpacing`), so a small lateral offset from a raw path turns into a sharp steering correction at every vertex. It appears to be native to following PathfindingService waypoints rather than specific to SimplePath.
+- **How NavPathX handles it:** corridor lookahead (`UseEarlyAdvance`). `GetCorridorTargetIndex` skips intermediate collinear waypoints and aims at the farthest vertex of the straight corridor: up to `CorridorLookahead` studs ahead, within `CorridorWidth` of the line and with a cumulative turn of about 20° at most. It always stops before corners and jumps.
+
+### WPO (Waypoint Overshoot)
+- **What you see:** at a corner the agent slides past the vertex and loops back to touch it.
+- **Why it happens:** it comes from how `Humanoid:MoveTo` behaves at high speed: momentum, sliding caused by `CustomPhysicalProperties`, and the delay of `MoveToFinished`. A plain PathfindingService agent following a raw path reproduces it without NavPathX.
+- **How NavPathX handles it:** the corridor lookahead anticipates corners, and since paths are recomputed, waypoints are rebuilt under the agent and a missed vertex is replaced. Overshoot is reduced by about 75%. What remains is physical inertia, which cannot be fully removed from the `MoveTo` movement model. See [Best Practices](#best-practices) for tuning `CorridorLookahead` and `CorridorWidth`.
 
 ---
 
@@ -635,7 +660,7 @@ path.Visualize = false -- Immediately clear all waypoints and jump markers
 2. If it still clips corners, lower `Settings.CorridorLookahead`; note that very low values make corner overshoot more aggressive (see [Best Practices](#best-practices)).
 
 ### NPC Slides Past Corners and Loops Back (Overshoot)
-At high `WalkSpeed` the agent's momentum and sliding (`CustomPhysicalProperties`) carry it past a vertex before `Humanoid.MoveToFinished` fires. This comes from how `Humanoid:MoveTo` works at high speed, not from NavPathX. Keep `UseEarlyAdvance = true` with a high `CorridorLookahead` to reduce it; the remaining overshoot is physical inertia.
+At high `WalkSpeed` the agent's momentum and sliding (`CustomPhysicalProperties`) carry it past a vertex before `Humanoid.MoveToFinished` fires. This comes from how `Humanoid:MoveTo` works at high speed, not from NavPathX. Keep `UseEarlyAdvance = true` with a high `CorridorLookahead` to reduce it; the remaining overshoot is physical inertia. See [High-Speed Failure Modes](#high-speed-failure-modes-rpd-sor-lpp-wpo).
 
 ### Visual Waypoints Not Appearing
 1. Confirm `Visualize` was passed as `true` in `SetSettings()` or set via `path.Visualize = true`.
