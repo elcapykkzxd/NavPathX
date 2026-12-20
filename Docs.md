@@ -45,7 +45,7 @@ Complete documentation for **NavPathX v1.4.4** — A high-performance, self-cont
 NavPathX is a heavily reworked fork of [SimplePath](https://github.com/ahmicy/simplepath) (GitHub repository) built to handle both standard NPCs and high-speed pursuit AI (`WalkSpeed` 60–100+) without losing accuracy or responsiveness.
 
 ### Key Features
-- **High-Speed Stability (Anti-SOR, Anti-LPP & Anti-WPO):** Uses bisector waypoint trimming (`TrimPassedWaypoints`) and straight-corridor lookahead (`GetCorridorTargetIndex`) so fast agents never snap backward to stale origins or zigzag on straightaways when `ComputeAsync` resolves under latency, and corner anticipation reduces overshoot at vertices. See [High-Speed Failure Modes](#high-speed-failure-modes-rpd-sor-lpp-wpo) for what each one is and where it comes from.
+- **High-Speed Stability (Anti-SOR, Anti-LPP & Anti-WPO):** Uses bisector waypoint trimming (`TrimPassedWaypoints`) and straight-corridor lookahead (`GetCorridorTargetIndex`) so fast agents do not snap backward to stale origins or zigzag on straightaways when `ComputeAsync` resolves under latency, and corner anticipation reduces overshoot at vertices. See [High-Speed Failure Modes](#high-speed-failure-modes-rpd-sor-lpp-wpo) for what each one is and where it comes from.
 - **Physics-Predicted Jumping:** Dynamically calculates required `JumpPower` from vertical height, horizontal distance, `WalkSpeed`, and `workspace.Gravity`, restoring original `JumpPower` upon landing.
 - **Zero External Dependencies:** Visual debugging renders natively via `SphereHandleAdornment`s on `workspace.Terrain`—no setup folders or template parts required.
 - **Concurrency & Lifecycle Safe:** Uses execution/stop tokens (`_RunToken`, `_StopToken`, `_AppliedToken`) to prevent stale path computations from overwriting newer routes, plus a post-destroy no-op metatable (`DestroyedConfig`) so stale references never throw errors.
@@ -53,23 +53,41 @@ NavPathX is a heavily reworked fork of [SimplePath](https://github.com/ahmicy/si
 - **Per-Instance Overrides & Interceptable Signals:** Clone and override `Settings` per agent, and intercept `Error` or `Blocked2` signals to customize recovery behavior.
 
 ## High-Speed Failure Modes (RPD, SOR, LPP, WPO)
-At high `WalkSpeed` (60–100+) an agent covers dozens of studs while `ComputeAsync` is still resolving, and it reaches vertices faster than `Humanoid.MoveToFinished` can react. The result is **RPD (Raw Path Desync)**: the agent keeps moving along a "raw" path, one computed from a position the agent left a while ago. RPD is inherent to following `PathfindingService` waypoints, and it shows up as three distinct behaviors. NavPathX has a dedicated mechanism for each one:
+**RPD (Raw Path Desync)** is the root cause behind all of these behaviors: the agent is following a *raw* path, one that no longer matches where the agent really is. At high `WalkSpeed` (60–100+) the agent covers dozens of studs while `ComputeAsync` is still resolving, and it reaches vertices faster than `Humanoid.MoveToFinished` can react. A path becomes raw in two ways:
+
+- **It is never updated.** The path is computed once and the agent walks it to the end without recomputing, so everything it does is based on a snapshot of where it started.
+- **It is updated too late.** Even if you recompute constantly, `ComputeAsync` takes time (more under load or with many agents) and the agent keeps moving at full speed meanwhile. When the new path arrives, it was computed from a position the agent left a while ago, so in practice it is still a raw path, just a recent one that is already outdated. The higher the `WalkSpeed` and the latency, the bigger the gap.
+
+RPD is inherent to following `PathfindingService` waypoints. A path computed once and never updated already shows LPP and WPO; SOR needs a late recompute combined with SimplePath's index reset, which is why it is the only behavior that is SimplePath-derived. NavPathX has a dedicated mechanism for each one:
 
 | Behavior | Origin | Controlled by | Result in NavPathX |
 |----------|--------|---------------|--------------------|
 | **SOR** (Stale Origin Rewind) | SimplePath-derived | `MaxLateral` (bisector trimming) | Eliminated |
-| **LPP** (Lateral Ping-Pong) | Appears to be native | `UseEarlyAdvance`, `CorridorLookahead` | Eliminated on straights |
+| **LPP** (Lateral Ping-Pong) | Native | `UseEarlyAdvance`, `CorridorLookahead` | Reduced by ~75% |
 | **WPO** (Waypoint Overshoot) | Native | `UseEarlyAdvance`, `CorridorLookahead`, `CorridorWidth` | Reduced by ~75% |
+
+**Telling them apart:** the three behaviors can look similar, so look at *when* they happen:
+
+| Behavior | When it happens |
+|----------|-----------------|
+| **SOR** | Right when a new path arrives, and it repeats with every recompute. It never appears on a path that is computed once and never updated. |
+| **WPO** | When the agent reaches a vertex, mostly at corners, even if the path is never updated. |
+| **LPP** | Continuously along a straight stretch. |
+
+There is one borderline case. If the agent slides past waypoint 2 (the first one it targets) because of inertia and turns back toward it, it can look like SOR. It is not: there is no stale origin and no late recompute, just an agent that overshot a vertex. That is WPO, or LPP depending on how the agent reacts while correcting itself.
+
+**Reproducing RPD on demand:** latency is what makes RPD visible, so it is the best way to test it. NavPathX includes a commented-out `FakeLatency` setting (plus a matching `task.wait` after `ComputeAsync` in `Run`) that simulates a slow path update. With `FakeLatency = 1`, SOR, LPP and WPO become very aggressive on an agent without mitigation, and the higher the value, the worse they get. With NavPathX's mechanisms active it works as a stress test: even at `FakeLatency = 1` SOR does not appear (and it stays gone with higher values), while WPO and LPP are barely noticeable. Above that they become more noticeable, and the larger the value, the more aggressive they get. Leave it disabled in production.
 
 ### SOR (Stale Origin Rewind)
 - **What you see:** every time a new path arrives, the agent turns around and runs back toward where it was when the computation started, over ground it already covered. It gets worse with more latency and more agents.
-- **Why it happens:** the first waypoint of the new path is born at the old origin. SimplePath resets the waypoint index after every recompute (`_CurrentWaypoint = 2`), so the first waypoints the agent targets are already behind it. The agent turns toward them, and the next recompute repeats the cycle. Agents that follow a path without that reset do not show SOR.
-- **How NavPathX handles it:** `TrimPassedWaypoints` runs right after `GetWaypoints()`, discards the waypoints the agent has already passed (using the plane of each corner's bisector) and starts movement at the first one still ahead. `MaxLateral` is the maximum sideways offset allowed for that trimming (`1000` = never reject). `Jump` waypoints are respected.
+- **Why it happens:** when a recompute arrives late, the first waypoint of the new path is born at the old origin, behind the agent. SimplePath resets the waypoint index after every recompute (`_CurrentWaypoint = 2`), so the first waypoints the agent targets are already behind it. The agent turns toward them, and the next recompute repeats the cycle. Agents that follow a path without that reset do not show SOR.
+- **How NavPathX handles it:** `TrimPassedWaypoints` runs right after `GetWaypoints()`, discards the waypoints the agent has already passed (using the plane of each corner's bisector) and starts movement at the first one still ahead. `MaxLateral` is the maximum sideways offset allowed for that trimming (`1000` = never reject). `Jump` waypoints are respected. With this in place SOR does not appear, even under heavy simulated latency (`FakeLatency = 1` and above).
 
 ### LPP (Lateral Ping-Pong)
 - **What you see:** a left-right zigzag on straight stretches.
-- **Why it happens:** the agent aims at a vertex only a few studs ahead (`WaypointSpacing`), so a small lateral offset from a raw path turns into a sharp steering correction at every vertex. It appears to be native to following PathfindingService waypoints rather than specific to SimplePath.
-- **How NavPathX handles it:** corridor lookahead (`UseEarlyAdvance`). `GetCorridorTargetIndex` skips intermediate collinear waypoints and aims at the farthest vertex of the straight corridor: up to `CorridorLookahead` studs ahead, within `CorridorWidth` of the line and with a cumulative turn of about 20° at most. It always stops before corners and jumps.
+- **Why it happens:** the agent aims at a vertex only a few studs ahead (`WaypointSpacing`), so a small lateral offset from a raw path turns into a sharp steering correction at every vertex. It is native to following PathfindingService waypoints, not specific to SimplePath.
+- **How NavPathX handles it:** corridor lookahead (`UseEarlyAdvance`). `GetCorridorTargetIndex` skips intermediate collinear waypoints and aims at the farthest vertex of the straight corridor: up to `CorridorLookahead` studs ahead, within `CorridorWidth` of the line and with a cumulative turn of about 20° at most. It always stops before corners and jumps. LPP is reduced by about 75%.
+- **When it appears:** LPP is inertia, so it needs at least about `45` `WalkSpeed` together with considerable sliding (`CustomPhysicalProperties`); below that it basically does not occur. A very large sideways offset with little forward component is also harder to recover from.
 
 ### WPO (Waypoint Overshoot)
 - **What you see:** at a corner the agent slides past the vertex and loops back to touch it.
