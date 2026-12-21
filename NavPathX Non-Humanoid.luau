@@ -656,7 +656,7 @@ function PathConfig:Run(target: Goal?)
 	--[[local Now = os.clock()
 	if Now - self._LastPathingInfraction < self._Settings.InfractionTimeout or Now - self._Time < self._Settings.MinRunInterval then
 		DeclareError(self, self.ErrorType.LimitReached)
-		return false
+		return false, self.ErrorType.LimitReached
 	end
 	self._Time = Now]]
 	self._RunToken += 1
@@ -678,7 +678,7 @@ function PathConfig:Run(target: Goal?)
 	if not ComputedWaypoints or #ComputedWaypoints < 2 then
 		self._VisualWaypoints = DestroyVisualWaypoints(self, self._VisualWaypoints)
 		DeclareError(self, self.ErrorType.ComputationError)
-		return nil
+		return false, self.ErrorType.ComputationError
 	end
 	local CurrentAgentPos = GetAgentPosition(self._agent, self._PrimaryPart) or agentPos
 	self._Status = PathConfig.StatusType.Active
