@@ -849,7 +849,7 @@ function PathConfig:Run(target: Goal?)
 	--[[local Now2 = os.clock()
 	if Now2 - self._LastPathingInfraction < self._Settings.InfractionTimeout or Now2 - self._Time < self._Settings.MinRunInterval then
 		DeclareError(self, self.ErrorType.LimitReached)
-		return false
+		return false, self.ErrorType.LimitReached
 	end
 	self._Time = Now2]]
 	self._RunToken += 1
@@ -873,7 +873,7 @@ function PathConfig:Run(target: Goal?)
 	if not ComputedWaypoints or #ComputedWaypoints < 2 then
 		self._VisualWaypoints = DestroyVisualWaypoints(self._VisualWaypoints)
 		DeclareError(self, self.ErrorType.ComputationError)
-		return nil
+		return false, self.ErrorType.ComputationError
 	end
 	if self._Humanoid and self._Humanoid:GetState() == Enum.HumanoidStateType.Freefall then
 		self._StopToken += 1
