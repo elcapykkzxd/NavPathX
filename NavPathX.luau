@@ -809,7 +809,7 @@ function PathConfig:Run(target: Goal?)
 	end
 	if not target and not self._Humanoid and self._target then
 		MoveToFinish(self, true)
-		return
+		return true
 	end
 	if not (typeof(target) == "Vector3" or (typeof(target) == "Instance" and target:IsA("BasePart"))) then
 		Log("warn", `target must be a valid Vector3 or BasePart.`)
