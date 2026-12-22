@@ -189,7 +189,7 @@ const function CreateSignal()
 	}
 end
 
-const VisualWaypoint = Instance.new("Part")
+local VisualWaypoint = Instance.new("Part")
 VisualWaypoint.Size = Vector3.one * 0.3
 VisualWaypoint.Shape = Enum.PartType.Ball
 VisualWaypoint.Material = Enum.Material.Neon
