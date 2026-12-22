@@ -54,7 +54,7 @@ local path = NavPathX.SetSettings(
 )
 
 -- Core Methods:
--- path:Run(target: Vector3 | BasePart) -> boolean?
+-- path:Run(target: Vector3 | BasePart) -> (boolean?, string?)
 -- path:PathStop() -> ()
 -- path:PathDestroy() -> ()
 -- path:JumpFn() -> ()
@@ -70,8 +70,9 @@ local path = NavPathX.SetSettings(
 -- path.Reached:Connect(function(agent, finalWaypoint) end)
 -- path.WaypointReached:Connect(function(agent, lastWaypoint, nextWaypoint) end)
 -- path.Stopped:Connect(function(agent) end)
--- path.Error:Connect2(function(errorType) return true end) -- Return true to suppress default unstuck jump
--- path.Blocked2:Connect2(function(agent, blockedWaypoint) return true end) -- Return true to intercept blocked repath
+-- Custom synchronous signals (Connect/Disconnect/Connected only; no :Once() or :Wait()):
+-- path.Error:Connect(function(errorType) return true end) -- Return true to suppress default unstuck jump
+-- path.Blocked:Connect(function(agent, blockedWaypoint) return true end) -- Return true to intercept blocked repath
 ```
 
 ## Available on Roblox Creator Store
