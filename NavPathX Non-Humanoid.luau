@@ -1,7 +1,7 @@
 --[[
 =======================================================================
 NavPathX Smart AI Navigation System Module - Non-Humanoid Edition
-Version: 1.4.4 | Last Updated: 2026-12-10
+Version: 1.4.4 | Last Updated: 2026-12-21
 =======================================================================
 Authors:
 - @Papisteve79 (Lead Developer)
@@ -79,7 +79,7 @@ PathConfig.__index = function(tbl, index)
 	local Events = rawget(tbl, "_Events")
 	local EventWrapper = Events and Events[index]
 	if EventWrapper then
-		return EventWrapper.Event or EventWrapper.Event3
+		return EventWrapper.Event
 	end
 	if index == "LastError" then
 		return rawget(tbl, "_LastError")
@@ -87,7 +87,7 @@ PathConfig.__index = function(tbl, index)
 		return rawget(tbl, "_Status")
 	elseif index == "Visualize" then
 		return rawget(tbl, "_OriginalVisualize")
-	elseif index == "Version1" then
+	elseif index == "Version" then
 		return rawget(tbl, "_Version")
 	end
 	return PathConfig[index]
@@ -99,14 +99,14 @@ end
 
 local DestroyedConfig = {
 	Status = PathConfig.StatusType.Idle,
+	Version = nil,
 	LastError = nil,
 	Visualize = false,
-	Version = nil,
 	Run = NoOp,
 	PathStop = NoOp,
 	PathDestroy = NoOp,
-	AdvanceWaypoint = NoOp,
 	CheckStuck = NoOp,
+	AdvanceWaypoint = NoOp,
 	GetCurrentWaypoint = NoOp
 }
 DestroyedConfig.__index = DestroyedConfig
@@ -154,15 +154,15 @@ end
 const function CreateSignal()
 	local Event2 = {}
 	local Listeners = {}
-	function Event2:Connect2(fn2)
+	function Event2:Connect(fn2)
 		local Connection
 		Connection = {
-			Connected2 = true,
-			Disconnect2 = function()
-				if not Connection.Connected2 then
+			Connected = true,
+			Disconnect = function()
+				if not Connection.Connected then
 					return
 				end
-				Connection.Connected2 = false
+				Connection.Connected = false
 				Listeners[Connection] = nil
 			end
 		}
@@ -170,20 +170,20 @@ const function CreateSignal()
 		return Connection
 	end
 	return {
-		Event3 = Event2,
-		Fire2 = function(_, ...)
+		Event = Event2,
+		Fire = function(_, ...)
 			if not next(Listeners) then
 				return false
 			end
 			local Handled = false
 			for Connection2, fn3 in table.clone(Listeners) do
-				if Connection2.Connected2 and fn3(...) then
+				if Connection2.Connected and fn3(...) then
 					Handled = true
 				end
 			end
 			return Handled
 		end,
-		Destroy2 = function()
+		Destroy = function()
 			table.clear(Listeners)
 		end
 	}
@@ -229,7 +229,7 @@ end
 
 const function DeclareError(self, ErrorType)
 	self._LastError = ErrorType
-	return self._Events.Error:Fire2(ErrorType)
+	return self._Events.Error:Fire(ErrorType)
 end
 
 const function InvokeWaypointReached(self)
@@ -372,7 +372,7 @@ function PathConfig.SetSettings(agent3, agentParameters, Visualize, CustomFolder
 		_Settings = Override or table.clone(Settings),
 		_Events = {
 			Error = CreateSignal(),
-			Blocked2 = CreateSignal(),
+			Blocked = CreateSignal(),
 			Reached = Instance.new("BindableEvent"),
 			WaypointReached = Instance.new("BindableEvent"),
 			Stopped = Instance.new("BindableEvent")
@@ -418,7 +418,7 @@ function PathConfig.SetSettings(agent3, agentParameters, Visualize, CustomFolder
 		local ExpectedStatus2 = self._Status
 		local ExpectedWaypoints3 = self._Waypoints
 		local ExpectedWaypoint3 = self._CurrentWaypoint
-		if self._Events.Blocked2:Fire2(self._agent, self._Waypoints[BlockedWaypointIdx]) or self._CurrentWaypoint ~= ExpectedWaypoint3 or self._Status ~= ExpectedStatus2 or self._Waypoints ~= ExpectedWaypoints3 then
+		if self._Events.Blocked:Fire(self._agent, self._Waypoints[BlockedWaypointIdx]) or self._CurrentWaypoint ~= ExpectedWaypoint3 or self._Status ~= ExpectedStatus2 or self._Waypoints ~= ExpectedWaypoints3 then
 			return
 		end
 		if self._target then
@@ -454,8 +454,8 @@ function PathConfig:PathDestroy()
 	for _, b in self._Events do
 		if typeof(b) == "Instance" then
 			pcall(b.Destroy, b)
-		elseif b.Destroy2 then
-			b.Destroy2()
+		elseif b.Destroy then
+			b.Destroy()
 		end
 	end
 	self._Events = nil
@@ -691,7 +691,7 @@ function PathConfig:Run(target: Goal?)
 	if self._Settings.TrimPassed and #self._Waypoints > 2 then
 		self._Waypoints, TrimIdx = TrimPassedWaypoints(self._Waypoints, CurrentAgentPos, self._Settings.MaxLateral or 1e3)
 	end
-	local targetIdx2 = if self._Settings.UseCorridorLookahead and TrimIdx == 2 then GetCorridorTargetIndex(self._Waypoints, self._Settings.CorridorLookahead or 60, self._Settings.CorridorWidth or 4) else TrimIdx
+	local targetIdx2 = if self._Settings.UseCorridorLookahead and TrimIdx == 2 then GetCorridorTargetIndex(self._Waypoints, self._Settings.CorridorLookahead or 60, self._Settings.CorridorWidth or 1.5) else TrimIdx
 	self._CurrentWaypoint = targetIdx2 - 1
 	ComparePosition(self, CurrentAgentPos)
 	if not getmetatable(self) or self._RunToken ~= MyToken then
