@@ -50,7 +50,7 @@ NavPathX is a heavily reworked fork of [SimplePath](https://github.com/ahmicy/si
 - **Zero External Dependencies:** Visual debugging renders natively via `SphereHandleAdornment`s on `workspace.Terrain`—no setup folders or template parts required.
 - **Concurrency & Lifecycle Safe:** Uses execution/stop tokens (`_RunToken`, `_StopToken`, `_AppliedToken`) to prevent stale path computations from overwriting newer routes, plus a post-destroy no-op metatable (`DestroyedConfig`) so stale references never throw errors.
 - **Model & BasePart Support:** Works out of the box with `Humanoid` rigs, non-humanoid `Model`s, and standalone `BasePart`s.
-- **Per-Instance Overrides & Interceptable Signals:** Clone and override `Settings` per agent, and intercept `Error` or `Blocked2` signals to customize recovery behavior.
+- **Per-Instance Overrides & Interceptable Signals:** Clone and override `Settings` per agent, and intercept `Error` or `Blocked` signals to customize recovery behavior.
 
 ## High-Speed Failure Modes (RPD, SOR, LPP, WPO)
 **RPD (Raw Path Desync)** is the root cause behind all of these behaviors: the agent is following a *raw* path, one that no longer matches where the agent really is. At high `WalkSpeed` (60–100+) the agent covers dozens of studs while `ComputeAsync` is still resolving, and it reaches vertices faster than `Humanoid.MoveToFinished` can react. A path becomes raw in two ways:
@@ -58,13 +58,13 @@ NavPathX is a heavily reworked fork of [SimplePath](https://github.com/ahmicy/si
 - **It is never updated.** The path is computed once and the agent walks it to the end without recomputing, so everything it does is based on a snapshot of where it started.
 - **It is updated too late.** Even if you recompute constantly, `ComputeAsync` takes time (more under load or with many agents) and the agent keeps moving at full speed meanwhile. When the new path arrives, it was computed from a position the agent left a while ago, so in practice it is still a raw path, just a recent one that is already outdated. The higher the `WalkSpeed` and the latency, the bigger the gap.
 
-RPD is inherent to following `PathfindingService` waypoints, and all three behaviors are native: none of them is specific to SimplePath. A path computed once and never updated already shows LPP and WPO; SOR needs a recompute that arrives late. NavPathX has a dedicated mechanism for each one:
+None of them is a SimplePath bug: SOR, LPP and WPO are architectural issues native to Roblox's default movement stack (`Humanoid:MoveTo`, `MoveToFinished`, and physics) following raw `PathfindingService` waypoints at high speed. `PathfindingService` itself only generates the waypoints (navmesh + A*), so even a plain `PathfindingService` agent shows these behaviors. A path computed once and never updated already shows LPP and WPO; SOR needs a recompute that arrives late. NavPathX has a dedicated mechanism for each one:
 
-| Behavior | Origin | Controlled by | Result in NavPathX |
-|----------|--------|---------------|--------------------|
-| **SOR** (Stale Origin Rewind) | Native | `MaxLateral` (bisector trimming) | Eliminated |
-| **LPP** (Lateral Ping-Pong) | Native | `UseEarlyAdvance`, `CorridorLookahead` | Reduced by ~75% |
-| **WPO** (Waypoint Overshoot) | Native | `UseEarlyAdvance`, `CorridorLookahead`, `CorridorWidth` | Reduced by ~75% |
+| Behavior | Origin (Roblox native) | Controlled by | Result in NavPathX |
+|----------|------------------------|---------------|--------------------|
+| **SOR** (Stale Origin Rewind) | Late recompute + `MoveTo` / `MoveToFinished` | `MaxLateral` (bisector trimming) | Eliminated |
+| **LPP** (Lateral Ping-Pong) | `MoveTo` steering + physics | `UseEarlyAdvance`, `CorridorLookahead` | Reduced by ~75% |
+| **WPO** (Waypoint Overshoot) | `MoveToFinished` + physics | `UseEarlyAdvance`, `CorridorLookahead`, `CorridorWidth` | Reduced by ~75% |
 
 **Telling them apart:** the three behaviors can look similar, so look at *when* they happen:
 
@@ -80,18 +80,18 @@ There is one borderline case. If the agent slides past waypoint 2 (the first one
 
 ### SOR (Stale Origin Rewind)
 - **What you see:** every time a new path arrives, the agent turns around and runs back toward where it was when the computation started, over ground it already covered. It gets worse with more latency and more agents.
-- **Why it happens:** when a recompute arrives late, the first waypoint of the new path is born at the old origin, behind the agent. The usual way of following a path (skip waypoint 1 and walk from waypoint 2 on) then sends the agent toward waypoints that are already behind it. The agent turns around, and the next recompute repeats the cycle. It is native: a plain PathfindingService agent that recomputes and restarts from the start of each new path shows it too. SimplePath inherits it and it is harder to fix there: its waypoint index (`_CurrentWaypoint`) only moves forward with `+= 1`, and the reset to `2` is what keeps it sane. Removing that reset does not cure SOR, it makes it worse: the index would carry over from the previous path and the agent would jump to a far waypoint of the new one, skipping everything in between. The real fix is to discard the waypoints the agent has already passed. Only an agent that never recomputes, or that already does that, avoids SOR.
+- **Why it happens:** when a recompute arrives late, the first waypoint of the new path is born at the old origin, behind the agent. The usual way of following a path (skip waypoint 1 and walk from waypoint 2 on) then sends the agent toward waypoints that are already behind it. The agent turns around, and the next recompute repeats the cycle. It is native to Roblox's default movement stack (`MoveTo` / `MoveToFinished`) and requires no inertia: a plain `PathfindingService` agent that recomputes and restarts from the start of each new path shows it too. SimplePath inherits it and it is harder to fix there: its waypoint index (`_CurrentWaypoint`) only moves forward with `+= 1`, and the reset to `2` is what keeps it sane. Removing that reset does not cure SOR, it makes it worse: the index would carry over from the previous path and the agent would jump to a far waypoint of the new one, skipping everything in between. The real fix is to discard the waypoints the agent has already passed. Only an agent that never recomputes, or that already does that, avoids SOR.
 - **How NavPathX handles it:** `TrimPassedWaypoints` runs right after `GetWaypoints()`, discards the waypoints the agent has already passed (using the plane of each corner's bisector) and starts movement at the first one still ahead. `MaxLateral` is the maximum sideways offset allowed for that trimming (`1000` = never reject). `Jump` waypoints are respected. With this in place SOR does not appear, even under heavy simulated latency (`FakeLatency = 1` and above).
 
 ### LPP (Lateral Ping-Pong)
 - **What you see:** a left-right zigzag on straight stretches.
-- **Why it happens:** the agent aims at a vertex only a few studs ahead (`WaypointSpacing`), so a small lateral offset from a raw path turns into a sharp steering correction at every vertex. It is native to following PathfindingService waypoints, not specific to SimplePath.
+- **Why it happens:** the agent aims at a vertex only a few studs ahead (`WaypointSpacing`), so a small lateral offset from a raw path turns into a sharp steering correction at every vertex. `PathfindingService` only supplies the waypoints; this is native to steering with `Humanoid:MoveTo` and physics, not specific to SimplePath.
 - **How NavPathX handles it:** corridor lookahead (`UseEarlyAdvance`). `GetCorridorTargetIndex` skips intermediate collinear waypoints and aims at the farthest vertex of the straight corridor: up to `CorridorLookahead` studs ahead, within `CorridorWidth` of the line and with a cumulative turn of about 20° at most. It always stops before corners and jumps. LPP is reduced by about 75%.
 - **When it appears:** LPP is inertia, so it needs at least about `45` `WalkSpeed` together with considerable sliding (`CustomPhysicalProperties`); below that it basically does not occur. A very large sideways offset with little forward component is also harder to recover from.
 
 ### WPO (Waypoint Overshoot)
 - **What you see:** at a corner the agent slides past the vertex and loops back to touch it.
-- **Why it happens:** it comes from how `Humanoid:MoveTo` behaves at high speed: momentum, sliding caused by `CustomPhysicalProperties`, and the delay of `MoveToFinished`. A plain PathfindingService agent following a raw path reproduces it without NavPathX.
+- **Why it happens:** it is native to how `Humanoid:MoveTo` and `MoveToFinished` behave with physics: momentum, sliding caused by `CustomPhysicalProperties`, and the timing of `MoveToFinished`. Rarely, it can also appear slightly at normal speeds or without extra inertia, though high speed amplifies it heavily. A plain `PathfindingService` agent following a raw path reproduces it without NavPathX.
 - **How NavPathX handles it:** the corridor lookahead anticipates corners, and since paths are recomputed, waypoints are rebuilt under the agent and a missed vertex is replaced. Overshoot is reduced by about 75%. What remains is physical inertia, which cannot be fully removed from the `MoveTo` movement model. See [Best Practices](#best-practices) for tuning `CorridorLookahead` and `CorridorWidth`.
 
 ---
@@ -149,7 +149,7 @@ local path = NavPathX.SetSettings(agent, agentParameters, Visualize, Override)
 
 **Syntax (Non-Humanoid Edition):**
 ```lua
-local path = NavPathX.SetSettings(agent, agentParameters, Visualize, CustomFolder)
+local path = NavPathX.SetSettings(agent, agentParameters, Visualize, CustomFolder, Override)
 ```
 
 **Parameters:**
@@ -158,7 +158,7 @@ local path = NavPathX.SetSettings(agent, agentParameters, Visualize, CustomFolde
 | `agent` | `Model \| BasePart` | Yes | - | The NPC `Model` or standalone `BasePart` to navigate |
 | `agentParameters` | `table?` | No | `{}` | Roblox `PathfindingService:CreatePath()` parameters (see [Agent Parameters](#agent-parameters)) |
 | `Visualize` | `boolean?` | No | `false` | Enable real-time visual waypoint debugging |
-| `Override` | `table?` | No | `nil` | *(Standard Edition)* Per-instance table overriding keys from `Settings`. Can also be passed as the 3rd argument if `Visualize` is omitted |
+| `Override` | `table?` | No | `nil` | Per-instance table overriding keys from `Settings`. Can also be passed as the 3rd argument if `Visualize` is omitted (5th argument on the Non-Humanoid Edition when `CustomFolder` is passed) |
 | `CustomFolder` | `Folder?` | No | Auto-created `Folder` | *(Non-Humanoid Edition)* Custom folder in `workspace` for visual waypoint parts |
 
 **Returns:**
@@ -172,7 +172,7 @@ Computes and executes pathfinding toward the specified target.
 
 **Syntax:**
 ```lua
-local success = path:Run(target)
+local success, err = path:Run(target)
 ```
 
 **Parameters:**
@@ -181,8 +181,9 @@ local success = path:Run(target)
 | `target` | `Vector3 \| BasePart` | Yes | Destination position or `BasePart` to track |
 
 **Returns:**
-- `true` — Path computed and executing (or agent is currently in `Freefall` steering toward target).
-- `nil` — Path computation failed (`NoPath`, invalid target, stale async token, or destroyed agent).
+- `true` — Path computed and executing (or agent is currently in `Freefall` steering toward target, or stepping a non-humanoid path without a new target).
+- `false, ErrorType` — Path computation failed (`"ComputationError"`, or `"LimitReached"` when rate-limiting settings are enabled).
+- `nil` — Invalid target, stale async token, dead `Humanoid`, or destroyed agent.
 
 ---
 
@@ -244,9 +245,9 @@ local waypointPos, waypointIndex = path:GetCurrentWaypoint()
 
 ### Non-Humanoid Edition Methods
 When using `NavPathX.Non-Humanoid.luau`:
-* **`path:AdvanceWaypoint()`**: Advances `_CurrentWaypoint` when your custom movement loop reaches the current node, firing `WaypointReached` and `Reached` at the end of the path.
-* **`path:CheckStuck()`**: Compares current agent position against `TimeVariance` and `ComparisonChecks`, firing `Error` (`agentStuck`) if stalled.
-* **`path.Version` (`_Version`)**: Integer counter that increments every time a new path is computed or recalculated on `Path.Blocked`. Check `if path.Version ~= lastVersion` inside your `Heartbeat` loop to hot-swap waypoints mid-movement.
+- **`path:AdvanceWaypoint()`**: Advances `_CurrentWaypoint` when your custom movement loop reaches the current node, firing `WaypointReached` and `Reached` at the end of the path.
+- **`path:CheckStuck()`**: Compares current agent position against `TimeVariance` and `ComparisonChecks`, firing `Error` (`agentStuck`) if stalled.
+- **`path.Version` (`_Version`)**: Integer counter that increments every time a new path is computed or recalculated on `Path.Blocked`. Check `if path.Version ~= lastVersion` inside your `Heartbeat` loop to hot-swap waypoints mid-movement.
 
 ---
 
@@ -261,10 +262,12 @@ When using `NavPathX.Non-Humanoid.luau`:
 ---
 
 ### Events & Custom Signals
-NavPathX provides standard `BindableEvent`s for lifecycle notifications and lightweight interceptable signals (`Connect2` / `Disconnect2`) for error and obstacle handling:
+NavPathX provides standard `BindableEvent`s for lifecycle notifications and lightweight custom synchronous signals for error and obstacle interception.
+
+> **Note:** `Error` and `Blocked` are custom synchronous signals (not `RBXScriptSignal`s). They expose `Connect`, `Disconnect`, and `Connected` so your listener can return `true` synchronously to suppress default recovery—they do **not** implement `:Once()` or `:Wait()`.
 
 ```lua
--- Standard BindableEvents (:Connect)
+-- Standard BindableEvents (:Connect / :Once / :Wait)
 path.Reached:Connect(function(agent, finalWaypoint)
 	print(agent.Name, "reached destination at", finalWaypoint.Position)
 end)
@@ -277,9 +280,9 @@ path.Stopped:Connect(function(agent)
 	print(agent.Name, "path stopped")
 end)
 
--- Interceptable Signals (:Connect2 / :Disconnect2)
+-- Custom Synchronous Signals (:Connect / :Disconnect / .Connected)
 -- Return true inside the callback to suppress NavPathX's built-in jump/repath recovery
-local errorConn = path.Error:Connect2(function(errorType)
+local errorConn = path.Error:Connect(function(errorType)
 	warn("Path error:", errorType)
 	if errorType == NavPathX.ErrorType.agentStuck then
 		-- Custom unstuck logic; return true to skip built-in JumpFn()
@@ -288,11 +291,15 @@ local errorConn = path.Error:Connect2(function(errorType)
 	return false
 end)
 
-local blockedConn = path.Blocked2:Connect2(function(agent, blockedWaypoint)
+local blockedConn = path.Blocked:Connect(function(agent, blockedWaypoint)
 	-- Fires when Path.Blocked triggers ahead of the agent
 	-- Return true to handle the blockage manually
 	return false
 end)
+
+-- To disconnect later:
+-- errorConn:Disconnect()
+-- blockedConn:Disconnect()
 ```
 
 ---
@@ -313,7 +320,7 @@ local Settings = {
 	--MaxComputeTime = 0.25,
 	--InfractionTimeout = 0.75,
 	ComparisonChecks = 1,
-	CorridorWidth = 4,
+	CorridorWidth = 1.5,
 	CorridorLookahead = 60,
 	MaxLateral = 1e3
 }
@@ -326,7 +333,7 @@ local Settings = {
 | `ForceNetworkOwner` | `boolean` | `true` | Automatically assigns server network ownership (`nil`) once on initialization |
 | `TimeVariance` | `number` | `0.01` | Minimum movement distance (in studs) required between checks to avoid incrementing the stuck counter |
 | `ComparisonChecks` | `number` | `1` | Consecutive stationary checks required before firing `agentStuck` and triggering a jump |
-| `CorridorWidth` | `number` | `4` | Max sideways deviation (in studs) allowed before straight-corridor lookahead stops. The navmesh hugs corners with little clearance, so a wide corridor lets the agent take shortcuts that can clip them; use a small value (about `1.5`) for fast agents |
+| `CorridorWidth` | `number` | `1.5` | Max sideways deviation (in studs) allowed before straight-corridor lookahead stops. The navmesh hugs corners with little clearance, so a wide corridor lets the agent take shortcuts that can clip them; defaults to `1.5` for fast agents—raise it only on open maps where corners are not an issue |
 | `CorridorLookahead` | `number` | `60` | Max forward lookahead distance (in studs) along straight segments (stops before corners and jumps). Higher values reduce corner overshoot; low values follow the path vertex by vertex |
 | `MaxLateral` | `number` | `1000` | Max lateral offset (in studs) allowed when trimming passed waypoints via segment bisectors |
 
@@ -665,20 +672,20 @@ path.Visualize = false -- Immediately clear all waypoints and jump markers
 ### NPC Won't Move
 1. Ensure the model has a valid `PrimaryPart`, `Humanoid.RootPart`, or `HumanoidRootPart` (or pass a `BasePart` directly).
 2. Verify the `Humanoid` is not in the `Dead` state when calling `SetSettings()`.
-3. Check `path.LastError` if `path:Run()` returns `nil`:
-   * `"ComputationError"`: `PathfindingService` returned `NoPath` or fewer than 2 waypoints (check `AgentRadius` / `AgentHeight` against doorways).
-   * `"targetUnreachable"`: `Humanoid:MoveTo()` timed out or failed to reach the next node.
+3. Check `path.LastError` if `path:Run()` returns `false` or `nil`:
+  - `"ComputationError"`: `PathfindingService` returned `NoPath` or fewer than 2 waypoints (check `AgentRadius` / `AgentHeight` against doorways).
+  - `"targetUnreachable"`: `Humanoid:MoveTo()` timed out or failed to reach the next node.
 
 ### NPC Oscillates or Zigzags at High `WalkSpeed`
 1. Ensure `Settings.UseEarlyAdvance = true` and `Settings.MaxLateral = 1e3` are enabled (default in `v1.4.4`).
 2. Verify `ForceNetworkOwner = true` so client physics ownership isn't fighting server `MoveTo` calls.
 
 ### NPC Crashes Into or Clips Corners
-1. Lower `Settings.CorridorWidth` (for example to `1.5`) so the shortcut stays close to the navmesh path.
+1. Keep `Settings.CorridorWidth` low (default `1.5`) so the shortcut stays close to the navmesh path.
 2. If it still clips corners, lower `Settings.CorridorLookahead`; note that very low values make corner overshoot more aggressive (see [Best Practices](#best-practices)).
 
 ### NPC Slides Past Corners and Loops Back (Overshoot)
-At high `WalkSpeed` the agent's momentum and sliding (`CustomPhysicalProperties`) carry it past a vertex before `Humanoid.MoveToFinished` fires. This comes from how `Humanoid:MoveTo` works at high speed, not from NavPathX. Keep `UseEarlyAdvance = true` with a high `CorridorLookahead` to reduce it; the remaining overshoot is physical inertia. See [High-Speed Failure Modes](#high-speed-failure-modes-rpd-sor-lpp-wpo).
+Momentum and sliding (`CustomPhysicalProperties`) carry the agent past a vertex before `Humanoid.MoveToFinished` fires. This is an architectural limitation native to Roblox's default `Humanoid:MoveTo` movement stack, not NavPathX (and rarely, it can even show up slightly at normal speeds or without extra inertia). Keep `UseEarlyAdvance = true` with a high `CorridorLookahead` to reduce it; the remaining overshoot is physical inertia. See [High-Speed Failure Modes](#high-speed-failure-modes-rpd-sor-lpp-wpo).
 
 ### Visual Waypoints Not Appearing
 1. Confirm `Visualize` was passed as `true` in `SetSettings()` or set via `path.Visualize = true`.
