@@ -23,7 +23,7 @@ Inspirations:
 - @boydev1444 (Inspiration/Helper)
 
 References:
-- https://github.com/elcapykkzxd/NavPathX/
+- https://github.com/elcapykkzxd/NavPathX
 - https://devforum.roblox.com/t/1196762
 - https://ahmicy.github.io/simplepath/
 - https://github.com/ahmicy/simplepath
