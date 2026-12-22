@@ -5,18 +5,18 @@
 
 - A forked and optimized version of [SimplePath](https://github.com/ahmicy/simplepath) (GitHub repository), built for all kinds of AI—whether slow or fast NPCs, zombies, Nextbots, node entities, or non-humanoid agents.
 - Tackles **RPD (Raw Path Desync)** at high `WalkSpeed`: eliminates **SOR (Stale Origin Rewind)** and reduces **LPP (Lateral Ping-Pong)** and **WPO (Waypoint Overshoot)** by ~75%—via bisector waypoint trimming, straight-corridor lookahead, and corner anticipation.
-- None of them is a SimplePath bug: SOR, LPP and WPO come from following `PathfindingService` waypoints at high speed, so a plain PathfindingService agent shows them too (see [Failure modes](#failure-modes-at-high-speed)).
+- None of them is a SimplePath bug: SOR, LPP and WPO are architectural issues native to Roblox's default movement stack following raw `PathfindingService` waypoints at high speed, so a plain `PathfindingService` agent shows them too (see [Failure modes](#failure-modes-at-high-speed)).
 - Self-contained visual debugging using `SphereHandleAdornment`s (no external folders or templates required in the Standard Edition).
 - Full documentation available [here](https://github.com/elcapykkzxd/NavPathX/blob/main/Docs.md).
 
 ## Failure modes at high speed
 At high `WalkSpeed` (60–100+) a path agent covers dozens of studs while `ComputeAsync` is still resolving, and it reaches vertices faster than the native `MoveToFinished` event can react. This umbrella problem is called **RPD (Raw Path Desync)**: the agent is following a *raw* path that no longer matches where it really is, either because the path is computed once and never updated, or because updates arrive too late and the path is already outdated when they do. It shows up as three distinct behaviors:
 
-| Name | What you see | Origin | NavPathX |
+| Name | What you see | Origin (Roblox native) | NavPathX |
 | --- | --- | --- | --- |
-| **SOR** (Stale Origin Rewind) | The agent turns around and runs back toward where it was a moment ago every time a new path arrives. | **Native.** When a recompute arrives late, the new path starts at the old origin, behind the agent, and the usual way of following it (skip the first waypoint and walk from the second) sends the agent back toward points it already passed. A path that is never recomputed does not show it. | Eliminated (bisector waypoint trimming) |
-| **LPP** (Lateral Ping-Pong) | Left-right zigzag on straight stretches. | **Native** to following PathfindingService waypoints: aiming at a vertex a few studs ahead turns a small lateral error into a sharp steering correction. | Reduced by ~75% (corridor lookahead) |
-| **WPO** (Waypoint Overshoot) | The agent slides past a corner vertex and loops back to touch it. | **Native** (reproduced with a plain PathfindingService agent following a raw, never-updated path). Caused by high-speed momentum, sliding (`CustomPhysicalProperties`) and the timing of `Humanoid.MoveToFinished`. | Reduced by ~75% (corner anticipation); the remaining overshoot is physical inertia and cannot be fully removed from the movement model |
+| **SOR** (Stale Origin Rewind) | The agent turns around and runs back toward where it was a moment ago every time a new path arrives. | **Late recompute + `MoveTo` / `MoveToFinished`.** When a recompute arrives late, the new path starts at the old origin, behind the agent, and the usual way of following it (skip the first waypoint and walk from the second) sends the agent back toward points it already passed. Requires no inertia; a path that is never recomputed does not show it. | Eliminated (bisector waypoint trimming) |
+| **LPP** (Lateral Ping-Pong) | Left-right zigzag on straight stretches. | **`MoveTo` steering + physics.** `PathfindingService` only supplies the waypoints; aiming at a vertex a few studs ahead with `MoveTo` turns a small lateral error into a sharp steering correction, amplified by speed and inertia. | Reduced by ~75% (corridor lookahead) |
+| **WPO** (Waypoint Overshoot) | The agent slides past a corner vertex and loops back to touch it. | **`MoveToFinished` + physics.** Reproduced with a plain `PathfindingService` agent following a raw, never-updated path. Caused by high-speed momentum, sliding (`CustomPhysicalProperties`), and the timing of `Humanoid.MoveToFinished` (rarely, it can also appear slightly at normal speeds or without extra inertia). | Reduced by ~75% (corner anticipation); the remaining overshoot is physical inertia and cannot be fully removed from the movement model |
 
 Not sure which one you are seeing? Check *when* it happens: **SOR** right when a new path arrives, **WPO** when the agent reaches a vertex (mostly at corners), **LPP** continuously along a straight stretch.
 
