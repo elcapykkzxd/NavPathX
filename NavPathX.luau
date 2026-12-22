@@ -462,7 +462,7 @@ const function ComparePosition(self, CurrentPos2)
 		local ExpectedStatus = self._Status
 		local ExpectedWaypoints3 = self._Waypoints
 		local ExpectedWaypoint2 = self._CurrentWaypoint
-		const Handled2 = DeclareError(self, self.ErrorType.agentStuck)
+		local Handled2 = DeclareError(self, self.ErrorType.agentStuck)
 		if not getmetatable(self) or not self._Humanoid or self._Waypoints ~= ExpectedWaypoints3 or self._CurrentWaypoint ~= ExpectedWaypoint2 or self._Status ~= ExpectedStatus then
 			return
 		end
