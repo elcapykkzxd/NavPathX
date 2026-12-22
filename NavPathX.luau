@@ -1,7 +1,7 @@
 --[[
 =======================================================================
 NavPathX Smart AI Navigation System Module - Standard Edition
-Version: 1.4.4 | Last Updated: 2026-12-11
+Version: 1.4.4 | Last Updated: 2026-12-21
 =======================================================================
 Authors:
 - @Papisteve79 (Lead Developer)
@@ -82,7 +82,7 @@ PathConfig.__index = function(tbl, index)
 	local Events = rawget(tbl, "_Events")
 	local EventWrapper = Events and Events[index]
 	if EventWrapper then
-		return EventWrapper.Event or EventWrapper.Event3
+		return EventWrapper.Event
 	end
 	if index == "LastError" then
 		return rawget(tbl, "_LastError")
@@ -179,15 +179,15 @@ end
 const function CreateSignal()
 	local Event2 = {}
 	local Listeners = {}
-	function Event2:Connect2(fn2)
+	function Event2:Connect(fn2)
 		local Connection
 		Connection = {
-			Connected2 = true,
-			Disconnect2 = function()
-				if not Connection.Connected2 then
+			Connected = true,
+			Disconnect = function()
+				if not Connection.Connected then
 					return
 				end
-				Connection.Connected2 = false
+				Connection.Connected = false
 				Listeners[Connection] = nil
 			end
 		}
@@ -195,20 +195,20 @@ const function CreateSignal()
 		return Connection
 	end
 	return {
-		Event3 = Event2,
-		Fire2 = function(_, ...)
+		Event = Event2,
+		Fire = function(_, ...)
 			if not next(Listeners) then
 				return false
 			end
 			local Handled = false
 			for Connection2, fn3 in table.clone(Listeners) do
-				if Connection2.Connected2 and fn3(...) then
+				if Connection2.Connected and fn3(...) then
 					Handled = true
 				end
 			end
 			return Handled
 		end,
-		Destroy2 = function()
+		Destroy = function()
 			table.clear(Listeners)
 		end
 	}
@@ -343,7 +343,7 @@ end
 
 const function DeclareError(self, ErrorType)
 	self._LastError = ErrorType
-	return self._Events.Error:Fire2(ErrorType)
+	return self._Events.Error:Fire(ErrorType)
 end
 
 const function InvokeWaypointReached(self)
@@ -423,7 +423,7 @@ const function MoveToFinish(self, WaypointReached)
 		return
 	end
 	if WaypointReached and self._CurrentWaypoint + 1 <= #self._Waypoints then
-		local NextIndex = if self._Settings.UseEarlyAdvance and self._CurrentWaypoint + 1 < #self._Waypoints then GetCorridorTargetIndex(self._Waypoints, self._Settings.CorridorLookahead or 60, self._Settings.CorridorWidth or 4, self._CurrentWaypoint + 1) else self._CurrentWaypoint + 1
+		local NextIndex = if self._Settings.UseEarlyAdvance and self._CurrentWaypoint + 1 < #self._Waypoints then GetCorridorTargetIndex(self._Waypoints, self._Settings.CorridorLookahead or 60, self._Settings.CorridorWidth or 1.5, self._CurrentWaypoint + 1) else self._CurrentWaypoint + 1
 		local ExpectedWaypoints2 = self._Waypoints
 		local ExpectedWaypoint = self._CurrentWaypoint
 		if NextIndex < #self._Waypoints then
@@ -462,11 +462,11 @@ const function ComparePosition(self, CurrentPos2)
 		local ExpectedStatus = self._Status
 		local ExpectedWaypoints3 = self._Waypoints
 		local ExpectedWaypoint2 = self._CurrentWaypoint
-		const Handled = DeclareError(self, self.ErrorType.agentStuck)
+		const Handled2 = DeclareError(self, self.ErrorType.agentStuck)
 		if not getmetatable(self) or not self._Humanoid or self._Waypoints ~= ExpectedWaypoints3 or self._CurrentWaypoint ~= ExpectedWaypoint2 or self._Status ~= ExpectedStatus then
 			return
 		end
-		if not Handled and self._Settings.CanJump then
+		if not Handled2 and self._Settings.CanJump then
 			self:JumpFn()
 		end
 	end
@@ -524,7 +524,7 @@ function PathConfig.SetSettings(agent, agentParameters, Visualize, Override)
 		_Settings = Override or table.clone(Settings),
 		_Events = {
 			Error = CreateSignal(),
-			Blocked2 = CreateSignal(),
+			Blocked = CreateSignal(),
 			Reached = Instance.new("BindableEvent"),
 			WaypointReached = Instance.new("BindableEvent"),
 			Stopped = Instance.new("BindableEvent")
@@ -579,7 +579,7 @@ function PathConfig.SetSettings(agent, agentParameters, Visualize, Override)
 		local ExpectedStatus2 = self._Status
 		local ExpectedWaypoints4 = self._Waypoints
 		local ExpectedWaypoint3 = self._CurrentWaypoint
-		if self._Events.Blocked2:Fire2(self._agent, self._Waypoints[BlockedWaypointIdx]) or self._CurrentWaypoint ~= ExpectedWaypoint3 or self._Status ~= ExpectedStatus2 or self._Waypoints ~= ExpectedWaypoints4 or self._IsJumping then
+		if self._Events.Blocked:Fire(self._agent, self._Waypoints[BlockedWaypointIdx]) or self._CurrentWaypoint ~= ExpectedWaypoint3 or self._Status ~= ExpectedStatus2 or self._Waypoints ~= ExpectedWaypoints4 or self._IsJumping then
 			return
 		end
 		if not self._Humanoid then
@@ -654,8 +654,8 @@ function PathConfig:PathDestroy()
 	for _, t in self._Events do
 		if typeof(t) == "Instance" then
 			pcall(t.Destroy, t)
-		elseif t.Destroy2 then
-			t.Destroy2()
+		elseif t.Destroy then
+			t.Destroy()
 		end
 	end
 	self._Events = nil
@@ -903,7 +903,7 @@ function PathConfig:Run(target: Goal?)
 	if self._Humanoid then
 		local TrimIdx
 		self._Waypoints, TrimIdx = TrimPassedWaypoints(self._Waypoints, CurrentAgentPos, self._Settings.MaxLateral or 1e3)
-		local targetIdx2 = if TrimIdx == 2 then GetCorridorTargetIndex(self._Waypoints, self._Settings.CorridorLookahead or 60, self._Settings.CorridorWidth or 4) else TrimIdx
+		local targetIdx2 = if TrimIdx == 2 then GetCorridorTargetIndex(self._Waypoints, self._Settings.CorridorLookahead or 60, self._Settings.CorridorWidth or 1.5) else TrimIdx
 		self._CurrentWaypoint = targetIdx2 - 1
 		ComparePosition(self, CurrentAgentPos)
 		if not getmetatable(self) or self._StopToken ~= MyStopToken or MyToken < self._AppliedToken then
