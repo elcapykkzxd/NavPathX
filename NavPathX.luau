@@ -534,7 +534,6 @@ function PathConfig.SetSettings(agent, agentParameters, Visualize, Override)
 		_PrimaryPart = PrimaryPart,
 		_Path = Path,
 		_target = nil,
-		_OnJumpEnd = nil,
 		_JumpThread = nil,
 		_JumpMarkers = nil,
 		_RaycastParams = nil,
