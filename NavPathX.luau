@@ -1,7 +1,7 @@
 --[[
 =======================================================================
 NavPathX Smart AI Navigation System Module - Standard Edition
-Version: 1.4.4 | Last Updated: 2026-12-21
+Version: 1.4.4 | Last Updated: 2026-12-29
 =======================================================================
 Authors:
 - @Papisteve79 (Lead Developer)
@@ -42,7 +42,7 @@ local Settings = {
 	--InfractionTimeout = 0.75, -- Cooldown in seconds applied when PathfindingService is saturated
 	ComparisonChecks = 1, -- Stuck position checks before triggering jump
 	CorridorWidth = 1.5, -- Max sideways deviation in studs from the straight corridor line before the lookahead stops
-	CorridorLookahead = 60, -- Max forward lookahead distance in studs along straight paths (stops at corners and jumps)
+	CorridorLookahead = 120, -- Max forward lookahead distance in studs along straight paths (stops at corners and jumps)
 	MaxLateral = 1e3 -- Max lateral offset in studs allowed for bisector waypoint trimming (1000 = never reject)
 }
 -------------------------------------------------------------------
@@ -401,7 +401,7 @@ const function GetCorridorTargetIndex(Waypoints3: {PathWaypoint}, MaxDistance, M
 	return targetIdx
 end
 
-const function MoveToFinish(self, WaypointReached)
+const function MoveToFinish(self, WaypointReached, SkipLookahead)
 	if not getmetatable(self) or not self._Waypoints then
 		return
 	end
@@ -423,7 +423,8 @@ const function MoveToFinish(self, WaypointReached)
 		return
 	end
 	if WaypointReached and self._CurrentWaypoint + 1 <= #self._Waypoints then
-		local NextIndex = if self._Settings.UseEarlyAdvance and self._CurrentWaypoint + 1 < #self._Waypoints then GetCorridorTargetIndex(self._Waypoints, self._Settings.CorridorLookahead or 60, self._Settings.CorridorWidth or 1.5, self._CurrentWaypoint + 1) else self._CurrentWaypoint + 1
+		local MaxLookahead = math.min(self._Settings.CorridorLookahead or 120, math.max(self._Humanoid.WalkSpeed, 1) * 4)
+		local NextIndex = if not SkipLookahead and self._Settings.UseEarlyAdvance and self._CurrentWaypoint + 1 < #self._Waypoints then GetCorridorTargetIndex(self._Waypoints, MaxLookahead, self._Settings.CorridorWidth or 1.5, self._CurrentWaypoint + 1) else self._CurrentWaypoint + 1
 		local ExpectedWaypoints2 = self._Waypoints
 		local ExpectedWaypoint = self._CurrentWaypoint
 		if NextIndex < #self._Waypoints then
@@ -443,7 +444,7 @@ const function MoveToFinish(self, WaypointReached)
 	end
 end
 
-const function ComparePosition(self, CurrentPos2)
+const function ComparePosition(self, CurrentPos2, targetWaypointIndex)
 	local FinalWaypoint = self._Waypoints[#self._Waypoints]
 	local CurrentPos3 = CurrentPos2 or self._PrimaryPart.Position
 	if self._CurrentWaypoint == #self._Waypoints or (FinalWaypoint and (CurrentPos3 - FinalWaypoint.Position).Magnitude <= 3) then
@@ -467,7 +468,7 @@ const function ComparePosition(self, CurrentPos2)
 			return
 		end
 		if not Handled2 and self._Settings.CanJump then
-			self:JumpFn()
+			self:JumpFn(targetWaypointIndex)
 		end
 	end
 end
@@ -625,11 +626,11 @@ function PathConfig.SetSettings(agent, agentParameters, Visualize, Override)
 	return self
 end
 
-function PathConfig:JumpFn()
+function PathConfig:JumpFn(targetWaypointIndex2)
 	if not getmetatable(self) or not self._Humanoid then
 		return
 	end
-	SetJumpState(self, self._CurrentWaypoint)
+	SetJumpState(self, targetWaypointIndex2 or self._CurrentWaypoint)
 end
 
 const function SafeDestroyVisualWaypoints(self)
@@ -899,12 +900,15 @@ function PathConfig:Run(target: Goal?)
 		end
 	end
 	self._Status = if self._Humanoid then PathConfig.StatusType.Active else PathConfig.StatusType.Idle
+	local UseLookahead = false
 	if self._Humanoid then
 		local TrimIdx
 		self._Waypoints, TrimIdx = TrimPassedWaypoints(self._Waypoints, CurrentAgentPos, self._Settings.MaxLateral or 1e3)
-		local targetIdx2 = if TrimIdx == 2 then GetCorridorTargetIndex(self._Waypoints, self._Settings.CorridorLookahead or 60, self._Settings.CorridorWidth or 1.5) else TrimIdx
+		UseLookahead = TrimIdx == 2 and self._Settings.UseEarlyAdvance
+		local MaxLookahead = math.min(self._Settings.CorridorLookahead or 120, math.max(self._Humanoid.WalkSpeed, 1) * 4)
+		local targetIdx2 = if UseLookahead then GetCorridorTargetIndex(self._Waypoints, MaxLookahead, self._Settings.CorridorWidth or 1.5) else TrimIdx
 		self._CurrentWaypoint = targetIdx2 - 1
-		ComparePosition(self, CurrentAgentPos)
+		ComparePosition(self, CurrentAgentPos, targetIdx2)
 		if not getmetatable(self) or self._StopToken ~= MyStopToken or MyToken < self._AppliedToken then
 			return nil
 		end
@@ -919,7 +923,7 @@ function PathConfig:Run(target: Goal?)
 		end)
 	end
 	if self._Humanoid then
-		MoveToFinish(self, true)
+		MoveToFinish(self, true, UseLookahead)
 	elseif #self._Waypoints == 2 then
 		self._VisualWaypoints = DestroyVisualWaypoints(self._VisualWaypoints)
 		self._Events.Reached:Fire(self._agent, self._Waypoints[2])
