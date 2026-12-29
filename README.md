@@ -57,7 +57,7 @@ local path = NavPathX.SetSettings(
 -- path:Run(target: Vector3 | BasePart) -> (boolean?, string?)
 -- path:PathStop() -> ()
 -- path:PathDestroy() -> ()
--- path:JumpFn() -> ()
+-- path:JumpFn(targetWaypointIndex: number?) -> ()
 -- path:Unstuck() -> ()
 -- path:GetCurrentWaypoint() -> (Vector3?, number?)
 
