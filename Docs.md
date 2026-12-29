@@ -210,11 +210,11 @@ path:PathDestroy()
 ---
 
 ### `path:JumpFn()`
-Manually triggers NavPathX's physics-predicted smart jump toward the current waypoint (respecting air state and water raycasts).
+Manually triggers NavPathX's physics-predicted smart jump toward the given waypoint index, or the current waypoint if omitted (respecting air state and water raycasts).
 
 **Syntax:**
 ```lua
-path:JumpFn()
+path:JumpFn(targetWaypointIndex) -- targetWaypointIndex (number?): Optional waypoint index; defaults to the current waypoint
 ```
 
 ---
@@ -321,7 +321,7 @@ local Settings = {
 	--InfractionTimeout = 0.75,
 	ComparisonChecks = 1,
 	CorridorWidth = 1.5,
-	CorridorLookahead = 60,
+	CorridorLookahead = 120,
 	MaxLateral = 1e3
 }
 ```
@@ -329,12 +329,12 @@ local Settings = {
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
 | `CanJump` | `boolean` | `true` | Enables/disables automatic jumping over obstacles and jump waypoints |
-| `UseEarlyAdvance` | `boolean` | `true` | Skips intermediate collinear waypoints along straight corridors instead of decelerating at every vertex |
+| `UseEarlyAdvance` | `boolean` | `true` | Skips intermediate collinear waypoints along straight corridors instead of decelerating at every vertex. Single-pass via `SkipLookahead`; setting this to `false` fully disables lookahead in `Run()` and `MoveToFinish()` |
 | `ForceNetworkOwner` | `boolean` | `true` | Automatically assigns server network ownership (`nil`) once on initialization |
 | `TimeVariance` | `number` | `0.01` | Minimum movement distance (in studs) required between checks to avoid incrementing the stuck counter |
 | `ComparisonChecks` | `number` | `1` | Consecutive stationary checks required before firing `agentStuck` and triggering a jump |
 | `CorridorWidth` | `number` | `1.5` | Max sideways deviation (in studs) allowed before straight-corridor lookahead stops. The navmesh hugs corners with little clearance, so a wide corridor lets the agent take shortcuts that can clip them; defaults to `1.5` for fast agents—raise it only on open maps where corners are not an issue |
-| `CorridorLookahead` | `number` | `60` | Max forward lookahead distance (in studs) along straight segments (stops before corners and jumps). Higher values reduce corner overshoot; low values follow the path vertex by vertex |
+| `CorridorLookahead` | `number` | `120` *(Standard)* / `60` *(Non-Humanoid)* | Max forward lookahead distance (in studs) along straight segments (stops before corners and jumps). In the Standard Edition it is dynamically capped at `math.min(CorridorLookahead, math.max(WalkSpeed, 1) * 4)` to stay safely under Roblox's 8-second `Humanoid:MoveTo()` timeout (full `120` at `WalkSpeed >= 30`) |
 | `MaxLateral` | `number` | `1000` | Max lateral offset (in studs) allowed when trimming passed waypoints via segment bisectors |
 
 **Per-Instance Override Example:**
@@ -646,7 +646,7 @@ path.Visualize = false -- Immediately clear all waypoints and jump markers
 ## Best Practices
 - **Pass `BasePart` directly when tracking moving targets:** Calling `path:Run(targetHRP)` allows NavPathX to resolve the latest `.Position` right before `ComputeAsync` runs.
 - **Let lifecycle hooks handle cleanup:** NavPathX automatically cleans up on `Humanoid.Died` and `agent.Destroying`. Only call `path:PathDestroy()` manually if you are detaching pathfinding from a living agent.
-- **Tune `CorridorLookahead` to map geometry:** The default `60` studs works great for open arenas and long hallways; lower it to `20–30` in tight mazes with frequent turns.
+- **Tune `CorridorLookahead` to map geometry:** The Standard Edition defaults to `120` studs (automatically capped at `WalkSpeed * 4` so slower NPCs avoid `Humanoid:MoveTo()`'s 8-second timeout; `WalkSpeed >= 30` uses the full `120`), while the Non-Humanoid Edition defaults to `60`. Lower it to `20–30` in tight mazes with frequent turns.
 - **Keep `CorridorWidth` small for fast agents:** The navmesh hugs corners with little clearance, and the corridor lets the agent skip intermediate vertices and travel up to `CorridorWidth` studs away from the path. A wide corridor can therefore cut a corner and crash into it, always at the same spots of the same map. Tests with fast agents (`WalkSpeed` around 60) showed this trade-off between `CorridorLookahead` and `CorridorWidth`:
 
   | `CorridorLookahead` / `CorridorWidth` | Result |
@@ -655,7 +655,7 @@ path.Visualize = false -- Immediately clear all waypoints and jump markers
   | `60` / `4` | Very little overshoot, but agents frequently crash into the same corners |
   | `60` / `1.5` | No corner collisions and near-zero overshoot |
 
-  Start from `CorridorLookahead = 60` and `CorridorWidth = 1.5` for nextbots and raise the width only on open maps where corners are not an issue.
+  *(Table above tested with `CorridorLookahead = 60`.)* Start from the Standard Edition defaults (`CorridorLookahead = 120`, `CorridorWidth = 1.5`) for nextbots and raise `CorridorWidth` only on open maps where corners are not an issue.
 - **Disable `Visualize` in live servers:** Always leave `Visualize = false` in production builds to avoid creating adornments every recalculation.
 
 ---
@@ -674,7 +674,7 @@ path.Visualize = false -- Immediately clear all waypoints and jump markers
 2. Verify the `Humanoid` is not in the `Dead` state when calling `SetSettings()`.
 3. Check `path.LastError` if `path:Run()` returns `false` or `nil`:
   - `"ComputationError"`: `PathfindingService` returned `NoPath` or fewer than 2 waypoints (check `AgentRadius` / `AgentHeight` against doorways).
-  - `"targetUnreachable"`: `Humanoid:MoveTo()` timed out or failed to reach the next node.
+  - `"targetUnreachable"`: `Humanoid:MoveTo()` timed out (Roblox's hardcoded 8-second limit) or failed to reach the next node. NavPathX automatically caps corridor lookahead to `WalkSpeed * 4` to avoid this on straight runs, so it usually means the agent is physically stuck or its `WalkSpeed` was lowered mid-segment.
 
 ### NPC Oscillates or Zigzags at High `WalkSpeed`
 1. Ensure `Settings.UseEarlyAdvance = true` and `Settings.MaxLateral = 1e3` are enabled (default in `v1.4.4`).
