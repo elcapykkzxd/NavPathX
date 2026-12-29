@@ -1,7 +1,7 @@
 --[[
 =======================================================================
 NavPathX Smart AI Navigation System Module - Non-Humanoid Edition
-Version: 1.4.4 | Last Updated: 2026-12-21
+Version: 1.4.4 | Last Updated: 2026-12-29
 =======================================================================
 Authors:
 - @Papisteve79 (Lead Developer)
@@ -691,8 +691,15 @@ function PathConfig:Run(target: Goal?)
 	if self._Settings.TrimPassed and #self._Waypoints > 2 then
 		self._Waypoints, TrimIdx = TrimPassedWaypoints(self._Waypoints, CurrentAgentPos, self._Settings.MaxLateral or 1e3)
 	end
+	if #self._Waypoints == 2 then
+		EndPathing(self)
+		self._target = nil
+		self._Events.Reached:Fire(self._agent, self._Waypoints[2])
+		return true
+	end
 	local targetIdx2 = if self._Settings.UseCorridorLookahead and TrimIdx == 2 then GetCorridorTargetIndex(self._Waypoints, self._Settings.CorridorLookahead or 60, self._Settings.CorridorWidth or 1.5) else TrimIdx
-	self._CurrentWaypoint = targetIdx2 - 1
+	local NextCurrentWaypoint = if self._Settings.UseCorridorLookahead or TrimIdx > 2 then targetIdx2 else GetNonHumanoidWaypoint(self)
+	self._CurrentWaypoint = NextCurrentWaypoint
 	ComparePosition(self, CurrentAgentPos)
 	if not getmetatable(self) or self._RunToken ~= MyToken then
 		return nil
@@ -707,15 +714,8 @@ function PathConfig:Run(target: Goal?)
 	else
 		self._VisualWaypoints = {}
 	end
-	if #self._Waypoints == 2 then
-		EndPathing(self)
-		self._target = nil
-		self._Events.Reached:Fire(self._agent, self._Waypoints[2])
-	else
-		self._CurrentWaypoint = if self._Settings.UseCorridorLookahead or TrimIdx > 2 then targetIdx2 else GetNonHumanoidWaypoint(self)
-		if self._CurrentWaypoint > 2 then
-			InvokeWaypointReached(self)
-		end
+	if self._CurrentWaypoint > 2 then
+		InvokeWaypointReached(self)
 	end
 	return true
 end
