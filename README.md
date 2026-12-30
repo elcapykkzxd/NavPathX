@@ -32,7 +32,7 @@ Full explanation of each behavior, the settings that control it and tuning tips:
 - [elcapykkzxd](https://github.com/elcapykkzxd) (GitHub)
   - NavPathX Owner & Creator.
 
-- [Alythion](https://github.com/Alythion) (GitHub)
+- [Elysion](https://github.com/Alythion) (GitHub)
   - NavPathX Contributor.
 
 - [boydev1444](https://github.com/boydev-1444) (GitHub)
