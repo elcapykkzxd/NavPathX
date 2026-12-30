@@ -32,7 +32,7 @@ Full explanation of each behavior, the settings that control it and tuning tips:
 - [elcapykkzxd](https://github.com/elcapykkzxd) (GitHub)
   - NavPathX Owner & Creator.
 
-- [Asdfyc123](https://www.roblox.com/users/3669138152/profile) (Roblox)
+- [Asdfyc123](https://github.com/Alythion) (GitHub)
   - NavPathX Contributor.
 
 - [boydev1444](https://github.com/boydev-1444) (GitHub)
