@@ -52,6 +52,8 @@ NavPathX is a heavily reworked fork of [SimplePath](https://github.com/ahmicy/si
 - **Model & BasePart Support:** Works out of the box with `Humanoid` rigs, non-humanoid `Model`s, and standalone `BasePart`s.
 - **Per-Instance Overrides & Interceptable Signals:** Clone and override `Settings` per agent, and intercept `Error` or `Blocked` signals to customize recovery behavior.
 
+---
+
 ## High-Speed Failure Modes (RPD, SOR, LPP, WPO)
 **RPD (Raw Path Desync)** is the root cause behind all of these behaviors: the agent is following a *raw* path, one that no longer matches where the agent really is. At high `WalkSpeed` (60–100+) the agent covers dozens of studs while `ComputeAsync` is still resolving, and it reaches vertices faster than `Humanoid.MoveToFinished` can react. A path becomes raw in two ways:
 
