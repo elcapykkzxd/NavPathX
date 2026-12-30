@@ -715,7 +715,7 @@ A: No. Those dependencies were completely removed in `v1.4.4`.
 - [ahmicy](https://github.com/ahmicy) (GitHub) — SimplePath Creator (`@GrayzcaIe` on Roblox).
 - [128Cores](https://www.roblox.com/users/622827259/profile) (Roblox) — SimplePath Modded Creator.
 - [elcapykkzxd](https://github.com/elcapykkzxd) (GitHub) — NavPathX Owner & Creator.
-- [Asdfyc123](https://www.roblox.com/users/3669138152/profile) (Roblox) — NavPathX Contributor.
+- [Alythion](https://github.com/Alythion) (GitHub) — NavPathX Contributor.
 - [boydev1444](https://github.com/boydev-1444) (GitHub) — NavPathX Contributor.
 
 ## License
