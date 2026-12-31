@@ -12,10 +12,10 @@ Complete documentation for **NavPathX v1.5.5** — A high-performance, self-cont
 - [Installation](#installation)
 - [Quick Start](#quick-start)
 - [API Reference](#api-reference)
-  - [NavPathX.SetSettings()](#navpathxsetsettings)
+  - [NavPathX.new()](#navpathxnew)
   - [path:Run()](#pathrun)
-  - [path:PathStop()](#pathpathstop)
-  - [path:PathDestroy()](#pathpathdestroy)
+  - [path:Stop()](#pathstop)
+  - [path:Destroy()](#pathdestroy)
   - [path:JumpFn()](#pathjumpfn)
   - [path:Unstuck()](#pathunstuck)
   - [path:GetCurrentWaypoint()](#pathgetcurrentwaypoint)
@@ -127,7 +127,7 @@ ServerScriptService/
 local NavPathX = require(game.ServerScriptService.NavPathX)
 
 local NPC = workspace.YourNPC
-local path = NavPathX.SetSettings(NPC, {}, false)
+local path = NavPathX.new(NPC, {}, false)
 
 if not path then
 	return
@@ -143,17 +143,19 @@ end
 
 ## API Reference
 
-### `NavPathX.SetSettings()`
+> **Naming Note:** The constructor and lifecycle methods were renamed back to SimplePath's original names: `NavPathX.new()` (formerly `SetSettings`), `path:Stop()` (formerly `PathStop`), and `path:Destroy()` (formerly `PathDestroy`).
+
+### `NavPathX.new()`
 Creates and initializes a new pathfinding controller for an agent.
 
 **Syntax (Standard Edition):**
 ```lua
-local path = NavPathX.SetSettings(agent, agentParameters, Visualize, Override)
+local path = NavPathX.new(agent, agentParameters, Visualize, Override)
 ```
 
 **Syntax (Non-Humanoid Edition):**
 ```lua
-local path = NavPathX.SetSettings(agent, agentParameters, Visualize, CustomFolder, Override)
+local path = NavPathX.new(agent, agentParameters, Visualize, CustomFolder, Override)
 ```
 
 **Parameters:**
@@ -193,25 +195,25 @@ local success, err = path:Run(target)
 
 ---
 
-### `path:PathStop()`
+### `path:Stop()`
 Stops active movement, clears `_target`, resets `IsPartialPath` to `false` and internal stuck counters, sets `path.Status` to `"Idle"`, clears visual waypoints, and fires `path.Stopped`. Clearing `_target` prevents stale `Path.Blocked` events from calling `self:Run(self._target)` and reactivating a stopped agent.
 
 **Syntax:**
 ```lua
-path:PathStop()
+path:Stop()
 ```
-> **Note:** Calling `path:PathStop()` on a non-humanoid agent in the Standard Edition logs an error, as movement is driven externally.
+> **Note:** Calling `path:Stop()` on a non-humanoid agent in the Standard Edition logs an error, as movement is driven externally.
 
 ---
 
-### `path:PathDestroy()`
+### `path:Destroy()`
 Cancels active threads, disconnects all events and signals (including `_BlockedConnection` and `_UnblockedConnection`), destroys all `CreateSignal` instances (and any lazy `:Wait()` `BindableEvent`), clears visual markers, and transitions the instance into a safe `DestroyedConfig` no-op state.
 
 **Syntax:**
 ```lua
-path:PathDestroy()
+path:Destroy()
 ```
-> **Note:** NavPathX automatically calls `path:PathDestroy()` when `Humanoid.Died` or `agent.Destroying` fires, so manual destruction is only needed if you want to dispose of the path earlier.
+> **Note:** NavPathX automatically calls `path:Destroy()` when `Humanoid.Died` or `agent.Destroying` fires, so manual destruction is only needed if you want to dispose of the path earlier.
 
 ---
 
@@ -268,7 +270,7 @@ When using `NavPathX.Non-Humanoid.luau`, these helpers let external movement loo
 | `path.Status` | `"Idle" \| "Active"` | Read-only | Current pathfinding execution state (`PathConfig.StatusType`) |
 | `path.LastError` | `string?` | Read-only | Most recent error type (`LimitReached`, `targetUnreachable`, `ComputationError`, `agentStuck`) |
 | `path.Visualize` | `boolean` | Read / Write | Toggles visual waypoints and jump markers live at runtime |
-| `path.IsPartialPath` | `boolean` | Read-only | `true` when the latest applied route returned `Enum.PathStatus.ClosestNoPath` (requires `PathSettings = { SupportPartialPath = true }`). Reset to `false` on `Success`, `PathStop()`, `targetUnreachable`, `ComputationError`, or destroy (`false` in `DestroyedConfig`) |
+| `path.IsPartialPath` | `boolean` | Read-only | `true` when the latest applied route returned `Enum.PathStatus.ClosestNoPath` (requires `PathSettings = { SupportPartialPath = true }`). Reset to `false` on `Success`, `Stop()`, `targetUnreachable`, `ComputationError`, or destroy (`false` in `DestroyedConfig`) |
 | `path.Version` | `number?` | Read-only | *(Non-Humanoid Edition)* Increments on every new path computation or live repath |
 
 ---
@@ -331,7 +333,7 @@ end)
 ## Configuration
 
 ### Control Panel Settings
-Located at the top of `NavPathX.luau`. Can be modified globally or overridden per agent via the 4th argument of `NavPathX.SetSettings()`:
+Located at the top of `NavPathX.luau`. Can be modified globally or overridden per agent via the 4th argument of `NavPathX.new()`:
 
 ```lua
 local Settings = {
@@ -366,14 +368,14 @@ local Settings = {
 **Per-Instance Override Example:**
 ```lua
 -- Create a custom NPC that cannot jump and uses a tighter corridor lookahead
-local path = NavPathX.SetSettings(npc, { AgentRadius = 2 }, false, {
+local path = NavPathX.new(npc, { AgentRadius = 2 }, false, {
 	CanJump = false,
 	CorridorLookahead = 30
 })
 ```
 
 ### Agent Parameters
-Standard Roblox `PathfindingService:CreatePath()` options passed as the 2nd argument to `SetSettings()`:
+Standard Roblox `PathfindingService:CreatePath()` options passed as the 2nd argument to `NavPathX.new()`:
 
 ```lua
 local agentParameters = {
@@ -393,7 +395,7 @@ local agentParameters = {
 }
 ```
 
-> **Note on `SupportPartialPath`:** Even though `Enum.PathStatus.ClosestNoPath` is still marked *Deprecated* in Roblox's API reference, `PathfindingService` still returns it at runtime for partial paths when `Workspace.PathfindingUseImprovedSearch` is enabled and `SupportPartialPath = true`. NavPathX continues walking the partial route, sets `path.IsPartialPath = true`, and passes `isPartial = true` as the 3rd argument of `path.Reached`. Keep in mind that `path.IsPartialPath` stays `true` inside `Reached` callbacks (it is not cleared inside `EndPathing()`) and resets on the next `Run()`, `PathStop()`, `targetUnreachable`, or `ComputationError`.
+> **Note on `SupportPartialPath`:** Even though `Enum.PathStatus.ClosestNoPath` is still marked *Deprecated* in Roblox's API reference, `PathfindingService` still returns it at runtime for partial paths when `Workspace.PathfindingUseImprovedSearch` is enabled and `SupportPartialPath = true`. NavPathX continues walking the partial route, sets `path.IsPartialPath = true`, and passes `isPartial = true` as the 3rd argument of `path.Reached`. Keep in mind that `path.IsPartialPath` stays `true` inside `Reached` callbacks (it is not cleared inside `EndPathing()`) and resets on the next `Run()`, `Stop()`, `targetUnreachable`, or `ComputationError`.
 
 ---
 
@@ -406,7 +408,7 @@ local Players = game:GetService("Players")
 local NavPathX = require(game.ServerScriptService.NavPathX)
 
 local function createNextbot(npc)
-	local path = NavPathX.SetSettings(npc, {
+	local path = NavPathX.new(npc, {
 		AgentRadius = 2,
 		AgentHeight = 5,
 		AgentCanJump = true,
@@ -456,7 +458,7 @@ local function createPatrolNPC(npc, waypointFolder)
 		return
 	end
 
-	local path = NavPathX.SetSettings(npc, { WaypointSpacing = 4 }, true)
+	local path = NavPathX.new(npc, { WaypointSpacing = 4 }, true)
 	if not path then
 		return
 	end
@@ -475,7 +477,7 @@ local function createPatrolNPC(npc, waypointFolder)
 			break
 		end
 
-		path:PathStop()
+		path:Stop()
 		task.wait(2)
 		currentIndex = (currentIndex % #points) + 1
 	end
@@ -495,7 +497,7 @@ local ATTACK_RANGE = 5
 local DAMAGE = 15
 
 local function createZombie(zombie)
-	local path = NavPathX.SetSettings(zombie, {
+	local path = NavPathX.new(zombie, {
 		AgentRadius = 2,
 		AgentHeight = 5,
 		AgentCanJump = true,
@@ -534,7 +536,7 @@ local function createZombie(zombie)
 		if targetChar then
 			if distance <= ATTACK_RANGE then
 				if path.Status == NavPathX.StatusType.Active then
-					path:PathStop()
+					path:Stop()
 				end
 				if not attacking then
 					attacking = true
@@ -550,7 +552,7 @@ local function createZombie(zombie)
 				path:Run(targetChar.HumanoidRootPart)
 			end
 		elseif path.Status == NavPathX.StatusType.Active then
-			path:PathStop()
+			path:Stop()
 		end
 
 		task.wait(0.15)
@@ -572,7 +574,7 @@ local NPCManager = {
 }
 
 function NPCManager:CreateNPC(npcModel, config, override)
-	local path = NavPathX.SetSettings(npcModel, config or {}, false, override)
+	local path = NavPathX.new(npcModel, config or {}, false, override)
 	if not path then
 		return nil
 	end
@@ -611,7 +613,7 @@ local RunService = game:GetService("RunService")
 local NavPathX = require(game.ServerScriptService["NavPathX Non-Humanoid"])
 
 local entity = workspace.FloatingOrb
-local path = NavPathX.SetSettings(entity, { AgentRadius = 2 }, true)
+local path = NavPathX.new(entity, { AgentRadius = 2 }, true)
 
 if path and path:Run(workspace.GoalPart) then
 	local wpPos = path:GetCurrentWaypoint()
@@ -674,7 +676,7 @@ path.Visualize = false -- Immediately clear all waypoints and jump markers
 
 ## Best Practices
 - **Pass `BasePart` directly when tracking moving targets:** Calling `path:Run(targetHRP)` allows NavPathX to resolve the latest `.Position` right before `ComputeAsync` runs.
-- **Let lifecycle hooks handle cleanup:** NavPathX automatically cleans up on `Humanoid.Died` and `agent.Destroying`. Only call `path:PathDestroy()` manually if you are detaching pathfinding from a living agent.
+- **Let lifecycle hooks handle cleanup:** NavPathX automatically cleans up on `Humanoid.Died` and `agent.Destroying`. Only call `path:Destroy()` manually if you are detaching pathfinding from a living agent.
 - **Check `path.IsPartialPath` when using `SupportPartialPath = true`:** If a target is walled off or unreachable, `Reached` still fires at the closest reachable point with `isPartial == true`. Use that flag to avoid running aggressive unstuck/noclip recovery against sealed doors or walls.
 - **Tune `CorridorLookahead` to map geometry:** The Standard Edition defaults to `120` studs (automatically capped at `WalkSpeed * 4` so slower NPCs avoid `Humanoid:MoveTo()`'s 8-second timeout; `WalkSpeed >= 30` uses the full `120`), while the Non-Humanoid Edition defaults to `60`. Lower it to `20–30` in tight mazes with frequent turns.
 - **Keep `CorridorWidth` small for fast agents:** The navmesh hugs corners with little clearance, and the corridor lets the agent skip intermediate vertices and travel up to `CorridorWidth` studs away from the path. A wide corridor can therefore cut a corner and crash into it, always at the same spots of the same map. Tests with fast agents (`WalkSpeed` around 60) showed this trade-off between `CorridorLookahead` and `CorridorWidth`:
@@ -701,7 +703,7 @@ path.Visualize = false -- Immediately clear all waypoints and jump markers
 
 ### NPC Won't Move
 1. Ensure the model has a valid `PrimaryPart`, `Humanoid.RootPart`, or `HumanoidRootPart` (or pass a `BasePart` directly).
-2. Verify the `Humanoid` is not in the `Dead` state when calling `SetSettings()`.
+2. Verify the `Humanoid` is not in the `Dead` state when calling `NavPathX.new()`.
 3. Check `path.LastError` if `path:Run()` returns `false` or `nil`:
   - `"ComputationError"`: `PathfindingService` returned `NoPath`, fewer than 2 waypoints (including `ClosestNoPath` right against a wall), or threw an error such as `path request is too long`.
   - `"targetUnreachable"`: `Humanoid:MoveTo()` timed out (Roblox's hardcoded 8-second limit) or failed to reach the next node. NavPathX automatically caps corridor lookahead to `WalkSpeed * 4` to avoid this on straight runs, so it usually means the agent is physically stuck or its `WalkSpeed` was lowered mid-segment.
@@ -721,7 +723,7 @@ Momentum and sliding (`CustomPhysicalProperties`) carry the agent past a vertex 
 If the target is enclosed or unreachable, `PathfindingService` returns `Enum.PathStatus.ClosestNoPath` with a partial route up to the nearest reachable spot. NavPathX walks that route and fires `path.Reached(agent, finalWaypoint, true)` with `path.IsPartialPath == true`. Check `isPartial` or `path.IsPartialPath` before triggering custom stuck/noclip fallbacks.
 
 ### Visual Waypoints Not Appearing
-1. Confirm `Visualize` was passed as `true` in `SetSettings()` or set via `path.Visualize = true`.
+1. Confirm `Visualize` was passed as `true` in `NavPathX.new()` or set via `path.Visualize = true`.
 2. Make sure the agent is a descendant of `workspace` (NavPathX automatically suppresses visuals if an agent is parented to `nil` or storage).
 
 ---
