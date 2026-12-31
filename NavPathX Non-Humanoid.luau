@@ -1,7 +1,7 @@
 --[[
 =======================================================================
 NavPathX Smart AI Navigation System Module - Non-Humanoid Edition
-Version: 1.4.4 | Last Updated: 2026-12-29
+Version: 1.5.5 | Last Updated: 2026-12-31
 =======================================================================
 Authors:
 - @Papisteve79 (Lead Developer)
@@ -89,6 +89,8 @@ PathConfig.__index = function(tbl, index)
 		return rawget(tbl, "_OriginalVisualize")
 	elseif index == "Version" then
 		return rawget(tbl, "_Version")
+	elseif index == "IsPartialPath" then
+		return rawget(tbl, "_IsPartialPath")
 	end
 	return PathConfig[index]
 end
@@ -102,6 +104,7 @@ local DestroyedConfig = {
 	Version = nil,
 	LastError = nil,
 	Visualize = false,
+	IsPartialPath = false,
 	Run = NoOp,
 	PathStop = NoOp,
 	PathDestroy = NoOp,
@@ -151,15 +154,23 @@ const function DelayTask(Seconds, fn, ...)
 	return Thread
 end
 
-const function CreateSignal()
+const function CreateSignal(Async)
+	local WaitEvent
+	local Destroyed = false
 	local Event2 = {}
 	local Listeners = {}
 	function Event2:Connect(fn2)
+		if Destroyed then
+			return {
+				Connected = false,
+				Disconnect = NoOp
+			}
+		end
 		local Connection
 		Connection = {
 			Connected = true,
 			Disconnect = function()
-				if not Connection.Connected then
+				if Destroyed or not Connection.Connected then
 					return
 				end
 				Connection.Connected = false
@@ -169,22 +180,75 @@ const function CreateSignal()
 		Listeners[Connection] = fn2
 		return Connection
 	end
+	function Event2:Once(fn2)
+		local Connection2
+		Connection2 = Event2:Connect(function(...)
+			if Connection2 and Connection2.Connected then
+				Connection2:Disconnect()
+				Connection2 = nil
+			end
+			return fn2(...)
+		end)
+		return Connection2
+	end
+	function Event2:Wait()
+		if Destroyed then
+			return nil
+		end
+		local EventObj = WaitEvent
+		if not EventObj then
+			EventObj = Instance.new("BindableEvent")
+			WaitEvent = EventObj
+		end
+		return EventObj.Event:Wait()
+	end
 	return {
 		Event = Event2,
 		Fire = function(_, ...)
-			if not next(Listeners) then
+			if Destroyed or (not next(Listeners) and not WaitEvent) then
+				return false
+			end
+			if Async then
+				local EventObj2 = WaitEvent
+				if EventObj2 then
+					EventObj2:Fire(...)
+				end
+				if not Destroyed and next(Listeners) then
+					for Connection3, fn3 in table.clone(Listeners) do
+						if not Destroyed and Connection3.Connected then
+							task.spawn(fn3, ...)
+						end
+					end
+				end
 				return false
 			end
 			local Handled = false
-			for Connection2, fn3 in table.clone(Listeners) do
-				if Connection2.Connected and fn3(...) then
-					Handled = true
+			if next(Listeners) then
+				for Connection4, fn4 in table.clone(Listeners) do
+					if not Destroyed and Connection4.Connected and fn4(...) then
+						Handled = true
+					end
 				end
+			end
+			local EventObj = WaitEvent
+			if not Destroyed and EventObj then
+				EventObj:Fire(...)
 			end
 			return Handled
 		end,
 		Destroy = function()
+			if Destroyed then
+				return
+			end
+			Destroyed = true
+			for Connection in Listeners do
+				Connection.Connected = false
+			end
 			table.clear(Listeners)
+			if WaitEvent then
+				pcall(WaitEvent.Destroy, WaitEvent)
+				WaitEvent = nil
+			end
 		end
 	}
 end
@@ -262,8 +326,9 @@ const function MoveToFinish(self, WaypointReached)
 		local FinalWaypoint = self._Waypoints[self._CurrentWaypoint]
 		EndPathing(self)
 		self._target = nil
-		self._Events.Reached:Fire(self._agent, FinalWaypoint)
+		self._Events.Reached:Fire(self._agent, FinalWaypoint, self._IsPartialPath)
 	else
+		self._IsPartialPath = false
 		EndPathing(self)
 		DeclareError(self, self.ErrorType.targetUnreachable)
 	end
@@ -297,7 +362,7 @@ const function ComparePosition(self, CurrentPos)
 	if (CurrentPos2 - self._Last).Magnitude >= self._Settings.TimeVariance then
 		self._count = 0
 		self._LastMovedTime = os.clock()
-	else
+	elseif os.clock() - (self._LastMovedTime or 0) >= 0.25 then
 		self._count += 1
 	end
 	self._Last = CurrentPos2
@@ -373,18 +438,21 @@ function PathConfig.SetSettings(agent3, agentParameters, Visualize, CustomFolder
 		_Events = {
 			Error = CreateSignal(),
 			Blocked = CreateSignal(),
-			Reached = Instance.new("BindableEvent"),
-			WaypointReached = Instance.new("BindableEvent"),
-			Stopped = Instance.new("BindableEvent")
+			Unblocked = CreateSignal(true),
+			Reached = CreateSignal(true),
+			WaypointReached = CreateSignal(true),
+			Stopped = CreateSignal(true)
 		},
 		_agent = agent3,
 		_PrimaryPart = PrimaryPart,
 		_Path = Path,
 		_target = nil,
 		_BlockedConnection = nil,
+		_UnblockedConnection = nil,
 		_NetworkOwnerThread = nil,
 		_DestroyingConnection = nil,
 		_Status = "Idle",
+		_IsPartialPath = false,
 		_Visualize = IsVisualizing,
 		_OriginalVisualize = IsVisualizing,
 		_Waypoints = {},
@@ -392,6 +460,7 @@ function PathConfig.SetSettings(agent3, agentParameters, Visualize, CustomFolder
 		_count = 0,
 		_Version = 0,
 		_RunToken = 0,
+		_TrimOffset = 0,
 		_CurrentWaypoint = 1,
 		--_Time = -math.huge,
 		--_LastPathingInfraction = -math.huge,
@@ -412,18 +481,33 @@ function PathConfig.SetSettings(agent3, agentParameters, Visualize, CustomFolder
 			Log("warn", `BlockedWaypointIdx is not a number (type: {typeof(BlockedWaypointIdx)})`)
 			return
 		end
-		if not self._Waypoints or self._CurrentWaypoint > BlockedWaypointIdx then
+		local AdjustedIdx = BlockedWaypointIdx - (self._TrimOffset or 0)
+		if self._Status ~= PathConfig.StatusType.Active or not self._Waypoints or AdjustedIdx <= 1 or AdjustedIdx > #self._Waypoints or self._CurrentWaypoint > AdjustedIdx then
 			return
 		end
 		local ExpectedStatus2 = self._Status
 		local ExpectedWaypoints3 = self._Waypoints
 		local ExpectedWaypoint3 = self._CurrentWaypoint
-		if self._Events.Blocked:Fire(self._agent, self._Waypoints[BlockedWaypointIdx]) or self._CurrentWaypoint ~= ExpectedWaypoint3 or self._Status ~= ExpectedStatus2 or self._Waypoints ~= ExpectedWaypoints3 then
+		if self._Events.Blocked:Fire(self._agent, self._Waypoints[AdjustedIdx]) or self._CurrentWaypoint ~= ExpectedWaypoint3 or self._Status ~= ExpectedStatus2 or self._Waypoints ~= ExpectedWaypoints3 then
 			return
 		end
 		if self._target then
 			self:Run(self._target)
 		end
+	end)
+	self._UnblockedConnection = self._Path.Unblocked:Connect(function(UnblockedWaypointIdx)
+		if not getmetatable(self) or not self._agent then
+			return
+		end
+		if type(UnblockedWaypointIdx) ~= "number" then
+			Log("warn", `UnblockedWaypointIdx is not a number (type: {typeof(UnblockedWaypointIdx)})`)
+			return
+		end
+		local AdjustedIdx2 = UnblockedWaypointIdx - (self._TrimOffset or 0)
+		if self._Status ~= PathConfig.StatusType.Active or not self._Waypoints or AdjustedIdx2 <= 1 or AdjustedIdx2 > #self._Waypoints or self._CurrentWaypoint > AdjustedIdx2 then
+			return
+		end
+		self._Events.Unblocked:Fire(self._agent, self._Waypoints[AdjustedIdx2], AdjustedIdx2)
 	end)
 	self._DestroyingConnection = agent3.Destroying:Once(function()
 		if self._DestroyingConnection and self._DestroyingConnection.Connected then
@@ -452,9 +536,7 @@ function PathConfig:PathDestroy()
 	CancelThreads(self._NetworkOwnerThread)
 	SafeDestroyVisualWaypoints(self)
 	for _, b in self._Events do
-		if typeof(b) == "Instance" then
-			pcall(b.Destroy, b)
-		elseif b.Destroy then
+		if b.Destroy then
 			b.Destroy()
 		end
 	end
@@ -466,6 +548,10 @@ function PathConfig:PathDestroy()
 	if self._BlockedConnection and self._BlockedConnection.Connected then
 		self._BlockedConnection:Disconnect()
 		self._BlockedConnection = nil
+	end
+	if self._UnblockedConnection and self._UnblockedConnection.Connected then
+		self._UnblockedConnection:Disconnect()
+		self._UnblockedConnection = nil
 	end
 	if self._DestroyingConnection and self._DestroyingConnection.Connected then
 		self._DestroyingConnection:Disconnect()
@@ -496,6 +582,8 @@ function PathConfig:PathStop()
 		rawset(self, "_VisualWaypoints", {})
 	end
 	self._RunToken += 1
+	self._target = nil
+	self._IsPartialPath = false
 	EndPathing(self)
 	self._Events.Stopped:Fire(self._agent)
 end
@@ -564,9 +652,9 @@ const function TrimPassedWaypoints(Waypoints5: {PathWaypoint}, Pos4, MaxLateral2
 		end
 	end
 	if First == 2 then
-		return Waypoints5, 2
+		return Waypoints5, 2, 0
 	end
-	local Result, index3
+	local Result, index3, TrimOffset
 	local A2 = Waypoints5[First - 1].Position
 	local Rel = Pos4 - A2
 	local Segment = Waypoints5[First].Position - A2
@@ -575,11 +663,13 @@ const function TrimPassedWaypoints(Waypoints5: {PathWaypoint}, Pos4, MaxLateral2
 	if Lateral > MaxLateral2 then
 		Result = Waypoints5
 		index3 = GetProjectedIndex(Waypoints5, Pos4)
+		TrimOffset = 0
 	else
 		Result = table.move(Waypoints5, First - 1, #Waypoints5, 1, {})
 		index3 = 2
+		TrimOffset = First - 2
 	end
-	return Result, index3
+	return Result, index3, TrimOffset
 end
 
 const function GetCorridorTargetIndex(Waypoints6: {PathWaypoint}, MaxDistance, MaxWidth, StartIndex)
@@ -674,27 +764,36 @@ function PathConfig:Run(target: Goal?)
 	--[[if os.clock() - Now > self._Settings.MaxComputeTime then
 		self._LastPathingInfraction = os.clock()
 	end]]
-	local ComputedWaypoints = if PathComputed and self._Path.Status ~= Enum.PathStatus.NoPath then self._Path:GetWaypoints() else nil
+	local PathStatus = if PathComputed then self._Path.Status else nil
+	local ComputedWaypoints = if PathStatus and PathStatus ~= Enum.PathStatus.NoPath then self._Path:GetWaypoints() else nil
 	if not ComputedWaypoints or #ComputedWaypoints < 2 then
+		self._IsPartialPath = false
 		self._VisualWaypoints = DestroyVisualWaypoints(self, self._VisualWaypoints)
 		DeclareError(self, self.ErrorType.ComputationError)
 		return false, self.ErrorType.ComputationError
 	end
 	local CurrentAgentPos = GetAgentPosition(self._agent, self._PrimaryPart) or agentPos
+	local WasActive = self._Status == PathConfig.StatusType.Active
 	self._Status = PathConfig.StatusType.Active
+	if not WasActive then
+		self._count = 0
+		self._LastMovedTime = os.clock()
+	end
 	if self._target ~= target then
 		self._target = target
 	end
 	self._Waypoints = ComputedWaypoints
+	self._TrimOffset = 0
+	self._IsPartialPath = PathStatus == Enum.PathStatus.ClosestNoPath
 	self._Version += 1
 	local TrimIdx = 2
 	if self._Settings.TrimPassed and #self._Waypoints > 2 then
-		self._Waypoints, TrimIdx = TrimPassedWaypoints(self._Waypoints, CurrentAgentPos, self._Settings.MaxLateral or 1e3)
+		self._Waypoints, TrimIdx, self._TrimOffset = TrimPassedWaypoints(self._Waypoints, CurrentAgentPos, self._Settings.MaxLateral or 1e3)
 	end
 	if #self._Waypoints == 2 then
 		EndPathing(self)
 		self._target = nil
-		self._Events.Reached:Fire(self._agent, self._Waypoints[2])
+		self._Events.Reached:Fire(self._agent, self._Waypoints[2], self._IsPartialPath)
 		return true
 	end
 	local targetIdx2 = if self._Settings.UseCorridorLookahead and TrimIdx == 2 then GetCorridorTargetIndex(self._Waypoints, self._Settings.CorridorLookahead or 60, self._Settings.CorridorWidth or 1.5) else TrimIdx
