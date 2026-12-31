@@ -6,6 +6,7 @@
 - A forked and optimized version of [SimplePath](https://github.com/ahmicy/simplepath) (GitHub repository), built for all kinds of AI—whether slow or fast NPCs, zombies, Nextbots, node entities, or non-humanoid agents.
 - Tackles **RPD (Raw Path Desync)** at high `WalkSpeed`: eliminates **SOR (Stale Origin Rewind)** and reduces **LPP (Lateral Ping-Pong)** and **WPO (Waypoint Overshoot)** by ~75%—via bisector waypoint trimming, straight-corridor lookahead, and corner anticipation.
 - None of them is a SimplePath bug: SOR, LPP and WPO are architectural issues native to Roblox's default movement stack following raw `PathfindingService` waypoints at high speed, so a plain `PathfindingService` agent shows them too (see [Failure modes](#failure-modes-at-high-speed)).
+- Unified `CreateSignal(Async)` event suite (`:Connect()`, `:Once()`, and `:Wait()` across all 6 events, including `Unblocked`), partial-path tracking via `path.IsPartialPath` (`ClosestNoPath`), and `_TrimOffset`-synchronized obstacle callbacks.
 - Self-contained visual debugging using `SphereHandleAdornment`s (no external folders or templates required in the Standard Edition).
 - Full documentation available [here](https://github.com/elcapykkzxd/NavPathX/blob/main/Docs.md).
 
@@ -65,12 +66,15 @@ local path = NavPathX.SetSettings(
 -- path.Status -> "Idle" | "Active"
 -- path.LastError -> "LimitReached" | "targetUnreachable" | "ComputationError" | "agentStuck" | nil
 -- path.Visualize -> boolean (live-toggleable)
+-- path.IsPartialPath -> boolean (true when PathStatus == ClosestNoPath)
 
--- Events & Signals:
--- path.Reached:Connect(function(agent, finalWaypoint) end)
+-- Unified Signals (all support :Connect(), :Once(), and :Wait()):
+-- Async (dispatched via task.spawn):
+-- path.Reached:Connect(function(agent, finalWaypoint, isPartial) end)
 -- path.WaypointReached:Connect(function(agent, lastWaypoint, nextWaypoint) end)
+-- path.Unblocked:Connect(function(agent, unblockedWaypoint, waypointIndex) end)
 -- path.Stopped:Connect(function(agent) end)
--- Custom synchronous signals (Connect/Disconnect/Connected only; no :Once() or :Wait()):
+-- Sync (return true to intercept default recovery):
 -- path.Error:Connect(function(errorType) return true end) -- Return true to suppress default unstuck jump
 -- path.Blocked:Connect(function(agent, blockedWaypoint) return true end) -- Return true to intercept blocked repath
 ```
