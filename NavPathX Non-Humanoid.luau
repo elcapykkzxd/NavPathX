@@ -106,8 +106,8 @@ local DestroyedConfig = {
 	Visualize = false,
 	IsPartialPath = false,
 	Run = NoOp,
-	PathStop = NoOp,
-	PathDestroy = NoOp,
+	Stop = NoOp,
+	Destroy = NoOp,
 	CheckStuck = NoOp,
 	AdvanceWaypoint = NoOp,
 	GetCurrentWaypoint = NoOp
@@ -415,7 +415,7 @@ end
 
 const HttpService = game:GetService("HttpService")
 const PathfindingService = game:GetService("PathfindingService")
-function PathConfig.SetSettings(agent3, agentParameters, Visualize, CustomFolder, Override)
+function PathConfig.new(agent3, agentParameters, Visualize, CustomFolder, Override)
 	local PrimaryPart = if typeof(agent3) == "Instance" and agent3:IsA("BasePart") then agent3 elseif typeof(agent3) == "Instance" and agent3:IsA("Model") then (agent3.PrimaryPart or agent3:FindFirstChildOfClass("BasePart")) else nil
 	local InitialPos = GetAgentPosition(agent3, PrimaryPart)
 	Log("assert", debug.traceback(`agent must have a valid position source (BasePart or Model with a BasePart)`), InitialPos)
@@ -514,7 +514,7 @@ function PathConfig.SetSettings(agent3, agentParameters, Visualize, CustomFolder
 			self._DestroyingConnection:Disconnect()
 			self._DestroyingConnection = nil
 		end
-		self:PathDestroy()
+		self:Destroy()
 	end)
 	ForceNetworkOwnership(self, PrimaryPart)
 	return self
@@ -528,7 +528,7 @@ const function SafeDestroyVisualWaypoints(self)
 	self._VisualWaypoints = nil
 end
 
-function PathConfig:PathDestroy()
+function PathConfig:Destroy()
 	if not getmetatable(self) then
 		return
 	end
@@ -570,12 +570,12 @@ function PathConfig:PathDestroy()
 	setmetatable(self, DestroyedConfig)
 end
 
-function PathConfig:PathStop()
+function PathConfig:Stop()
 	if not getmetatable(self) then
 		return
 	end
 	if self._Status == PathConfig.StatusType.Idle then
-		Log("warn", `Attempt to run PathConfig:PathStop() in idle state.`)
+		Log("warn", `Attempt to run PathConfig:Stop() in idle state.`)
 		return
 	end
 	if not self._VisualWaypoints then
@@ -739,7 +739,7 @@ function PathConfig:Run(target: Goal?)
 	local agentPos = GetAgentPosition(self._agent, self._PrimaryPart)
 	if not agentPos then
 		Log("warn", `Unable to resolve current position for agent.`)
-		self:PathDestroy()
+		self:Destroy()
 		return nil
 	end
 	local targetPos = typeof(target) == "Vector3" and target or target.Position
