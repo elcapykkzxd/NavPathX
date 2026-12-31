@@ -47,10 +47,10 @@ NavPathX is a heavily reworked fork of [SimplePath](https://github.com/ahmicy/si
 ### Key Features
 - **High-Speed Stability (Anti-SOR, Anti-LPP & Anti-WPO):** Uses bisector waypoint trimming (`TrimPassedWaypoints`) and straight-corridor lookahead (`GetCorridorTargetIndex`) so fast agents do not snap backward to stale origins or zigzag on straightaways when `ComputeAsync` resolves under latency, and corner anticipation reduces overshoot at vertices. See [High-Speed Failure Modes](#high-speed-failure-modes-rpd-sor-lpp-wpo) for what each one is and where it comes from.
 - **Physics-Predicted Jumping:** Dynamically calculates required `JumpPower` from vertical height, horizontal distance, `WalkSpeed`, and `workspace.Gravity`, restoring original `JumpPower` upon landing.
-- **Zero External Dependencies:** Visual debugging renders natively via `SphereHandleAdornment`s on `workspace.Terrain`—no setup folders or template parts required.
+- **Zero External Dependencies:** Visual debugging renders natively via `SphereHandleAdornment`s on `workspace.Terrain` (Standard Edition) or self-managed folders using an incremental `FolderId` counter (Non-Humanoid Edition)—no setup folders, template parts, or `HttpService` required.
 - **Unified Signal System (`CreateSignal(Async)`):** All 6 events (`Error`, `Blocked`, `Unblocked`, `Reached`, `WaypointReached`, `Stopped`) expose `:Connect()`, `:Once()`, and `:Wait()` with lazy `BindableEvent` allocation for `:Wait()` and safe post-destroy behavior (no `coroutine` usage).
 - **Partial-Path Detection (`ClosestNoPath`):** Continues walking partial routes returned when `SupportPartialPath = true` while exposing `path.IsPartialPath` and forwarding `isPartial` as the 3rd argument to `path.Reached`.
-- **Concurrency & Lifecycle Safe:** Uses execution/stop tokens (`_RunToken`, `_StopToken`, `_AppliedToken`), `_TrimOffset` index synchronization for `Blocked`/`Unblocked` callbacks, and a post-destroy no-op metatable (`DestroyedConfig`) so stale references never throw errors.
+- **Concurrency & Lifecycle Safe:** Both editions use execution/stop/applied tokens (`_RunToken`, `_StopToken`, `_AppliedToken`), `_TrimOffset` index synchronization for `Blocked`/`Unblocked` callbacks, and a post-destroy no-op metatable (`DestroyedConfig`) so stale references never throw errors.
 - **Model & BasePart Support:** Works out of the box with `Humanoid` rigs, non-humanoid `Model`s, and standalone `BasePart`s.
 - **Per-Instance Overrides & Interceptable Signals:** Clone and override `Settings` per agent, and intercept `Error` or `Blocked` signals synchronously to customize recovery behavior.
 
@@ -103,7 +103,7 @@ There is one borderline case. If the agent slides past waypoint 2 (the first one
 ## Editions
 NavPathX ships in two specialized editions (both synced at **v1.5.5**):
 1. **`NavPathX.luau` (Standard Edition):** Full autonomous movement controller for `Humanoid` NPCs and Nextbots (`MoveTo` management, corridor lookahead, bisector trimming, smart physics jumps, freefall handling, and automatic server network ownership). Also supports basic non-humanoid waypoint stepping.
-2. **`NavPathX.Non-Humanoid.luau` (Non-Humanoid Edition):** Lightweight path solver tailored for custom movement loops (`RunService.Heartbeat`, `CFrame` interpolation, physics movers, etc.) without a `Humanoid`. Exposes `path.Version` (`_Version`) for live repath detection, `AdvanceWaypoint()`, `CheckStuck(currentPos?)`, optional `TrimPassed` / `UseCorridorLookahead`, and optional `CustomFolder` waypoint grouping.
+2. **`NavPathX.Non-Humanoid.luau` (Non-Humanoid Edition):** Lightweight path solver tailored for custom movement loops (`RunService.Heartbeat`, `CFrame` interpolation, physics movers, etc.) without a `Humanoid`. Exposes `path.Version` (`_Version`) for live repath detection, `AdvanceWaypoint()`, `CheckStuck(currentPos?)`, optional `TrimPassed` / `UseCorridorLookahead`, `_RunToken`/`_StopToken`/`_AppliedToken` parity, and optional `CustomFolder` waypoint grouping (auto-created folders use an incremental `FolderId` counter with no `HttpService` dependency and are cleaned up via `_OwnsCustomFolder`).
 
 ---
 
@@ -143,7 +143,7 @@ end
 
 ## API Reference
 
-> **Naming Note:** The constructor and lifecycle methods were renamed back to SimplePath's original names: `NavPathX.new()` (formerly `SetSettings`), `path:Stop()` (formerly `PathStop`), and `path:Destroy()` (formerly `PathDestroy`), and `path:JumpFn()` was shortened to `path:Jump()`.
+> **Naming Note:** The constructor and lifecycle methods were renamed back to SimplePath's original names: `NavPathX.new()` (formerly `SetSettings`), `path:Stop()` (formerly `PathStop`), and `path:Destroy()` (formerly `PathDestroy`). `path:JumpFn()` was shortened to `path:Jump()`, and `ErrorType` keys were standardized to PascalCase (`TargetUnreachable`, `AgentStuck`).
 
 ### `NavPathX.new()`
 Creates and initializes a new pathfinding controller for an agent.
@@ -164,8 +164,8 @@ local path = NavPathX.new(agent, agentParameters, Visualize, CustomFolder, Overr
 | `agent` | `Model \| BasePart` | Yes | - | The NPC `Model` or standalone `BasePart` to navigate |
 | `agentParameters` | `table?` | No | `{}` | Roblox `PathfindingService:CreatePath()` parameters (see [Agent Parameters](#agent-parameters)) |
 | `Visualize` | `boolean?` | No | `false` | Enable real-time visual waypoint debugging |
-| `Override` | `table?` | No | `nil` | Per-instance table overriding keys from `Settings`. Can also be passed as the 3rd argument if `Visualize` is omitted (5th argument on the Non-Humanoid Edition when `CustomFolder` is passed) |
-| `CustomFolder` | `Folder?` | No | Auto-created `Folder` | *(Non-Humanoid Edition)* Custom folder in `workspace` for visual waypoint parts |
+| `Override` | `table?` | No | `nil` | Per-instance table overriding keys from `Settings`. On the Standard Edition it can also be passed as the 3rd argument if `Visualize` is omitted; on the Non-Humanoid Edition it can be passed as the 3rd argument (omitting `Visualize` and `CustomFolder`) or 4th argument (omitting `CustomFolder`) |
+| `CustomFolder` | `Folder?` | No | Auto-created `Folder` | *(Non-Humanoid Edition)* Custom folder in `workspace` for visual waypoint parts (preserved on `Destroy()`; auto-created folders are deleted automatically) |
 
 **Returns:**
 - `PathConfig` object if initialization succeeds.
@@ -191,7 +191,7 @@ local success, err = path:Run(target)
 - `false, ErrorType` — Path computation failed (`"ComputationError"`, including `NoPath` or fewer than 2 waypoints, or `"LimitReached"` when rate-limiting settings are enabled).
 - `nil` — Invalid target, stale async token, dead `Humanoid`, or destroyed agent.
 
-> **Idle-to-Active Reset:** When `Run()` transitions an agent from `"Idle"` to `"Active"`, NavPathX resets `_count = 0` and `_LastMovedTime = os.clock()` so an agent sitting idle for more than `0.25` seconds will not trigger a false `agentStuck` on its first frame back in motion.
+> **Idle-to-Active Reset:** When `Run()` transitions an agent from `"Idle"` to `"Active"`, NavPathX resets `_count = 0` and `_LastMovedTime = os.clock()` so an agent sitting idle for more than `0.25` seconds will not trigger a false `AgentStuck` on its first frame back in motion.
 
 ---
 
@@ -207,7 +207,7 @@ path:Stop()
 ---
 
 ### `path:Destroy()`
-Cancels active threads, disconnects all events and signals (including `_BlockedConnection` and `_UnblockedConnection`), destroys all `CreateSignal` instances (and any lazy `:Wait()` `BindableEvent`), clears visual markers, and transitions the instance into a safe `DestroyedConfig` no-op state.
+Cancels active threads, disconnects all events and signals (including `_BlockedConnection` and `_UnblockedConnection`), destroys all `CreateSignal` instances (and any lazy `:Wait()` `BindableEvent`), clears visual markers, and transitions the instance into a safe `DestroyedConfig` no-op state. *(On the Non-Humanoid Edition, auto-created waypoint folders are deleted too, while user-provided `CustomFolder` instances are left intact.)*
 
 **Syntax:**
 ```lua
@@ -259,7 +259,7 @@ local waypointPos, waypointIndex, waypoint = path:GetCurrentWaypoint()
 ### Non-Humanoid Edition Methods
 When using `NavPathX.Non-Humanoid.luau`, these helpers let external movement loops (`TweenService`, `CFrame`, `LinearVelocity`, etc.) drive NavPathX without recomputing every frame:
 - **`path:AdvanceWaypoint()`**: Advances `_CurrentWaypoint` when your custom movement loop reaches the current node (firing `WaypointReached` along the way and `Reached` at the end). Returns `(waypointPos, waypointIndex, waypoint)` for the next target, or `nil, nil, nil` if the path finished or was stopped/destroyed.
-- **`path:CheckStuck(currentPos?)`**: Compares the agent's position against `TimeVariance`, the `0.25s` hysteresis margin, and `ComparisonChecks`, firing `Error` (`agentStuck`) if stalled. Pass `currentPos` (`Vector3`) if your loop already read it to avoid redundant position lookups.
+- **`path:CheckStuck(currentPos?)`**: Compares the agent's position against `TimeVariance`, the `0.25s` hysteresis margin, and `ComparisonChecks`, firing `Error` (`AgentStuck`) if stalled. Pass `currentPos` (`Vector3`) if your loop already read it to avoid redundant position lookups.
 - **`path.Version` (`_Version`)**: Integer counter that increments every time a new path is computed or recalculated on `Path.Blocked`. Check `if path.Version ~= lastVersion` inside your `Heartbeat` loop to hot-swap waypoints mid-movement.
 
 ---
@@ -268,9 +268,9 @@ When using `NavPathX.Non-Humanoid.luau`, these helpers let external movement loo
 | Property | Type | Access | Description |
 |----------|------|--------|-------------|
 | `path.Status` | `"Idle" \| "Active"` | Read-only | Current pathfinding execution state (`PathConfig.StatusType`) |
-| `path.LastError` | `string?` | Read-only | Most recent error type (`LimitReached`, `targetUnreachable`, `ComputationError`, `agentStuck`) |
+| `path.LastError` | `string?` | Read-only | Most recent error type (`LimitReached`, `TargetUnreachable`, `ComputationError`, `AgentStuck`) |
 | `path.Visualize` | `boolean` | Read / Write | Toggles visual waypoints and jump markers live at runtime |
-| `path.IsPartialPath` | `boolean` | Read-only | `true` when the latest applied route returned `Enum.PathStatus.ClosestNoPath` (requires `PathSettings = { SupportPartialPath = true }`). Reset to `false` on `Success`, `Stop()`, `targetUnreachable`, `ComputationError`, or destroy (`false` in `DestroyedConfig`) |
+| `path.IsPartialPath` | `boolean` | Read-only | `true` when the latest applied route returned `Enum.PathStatus.ClosestNoPath` (requires `PathSettings = { SupportPartialPath = true }`). Reset to `false` on `Success`, `Stop()`, `TargetUnreachable`, `ComputationError`, or destroy (`false` in `DestroyedConfig`) |
 | `path.Version` | `number?` | Read-only | *(Non-Humanoid Edition)* Increments on every new path computation or live repath |
 
 ---
@@ -310,7 +310,7 @@ end)
 -- Return true inside the callback to suppress NavPathX's built-in jump/repath recovery
 local errorConn = path.Error:Connect(function(errorType)
 	warn("Path error:", errorType)
-	if errorType == NavPathX.ErrorType.agentStuck then
+	if errorType == NavPathX.ErrorType.AgentStuck then
 		-- Custom unstuck logic; return true to skip built-in Jump()
 		return true
 	end
@@ -358,7 +358,7 @@ local Settings = {
 | `UseEarlyAdvance` | `boolean` | `true` | Skips intermediate collinear waypoints along straight corridors instead of decelerating at every vertex. Single-pass via `SkipLookahead`; setting this to `false` fully disables lookahead in `Run()` and `MoveToFinish()` |
 | `ForceNetworkOwner` | `boolean` | `true` | Automatically assigns server network ownership (`nil`) once on initialization |
 | `TimeVariance` | `number` | `0.01` | Minimum movement distance (in studs) required between checks to avoid incrementing the stuck counter |
-| `ComparisonChecks` | `number` | `1` | Consecutive stationary checks (after the `0.25s` hysteresis margin) required before firing `agentStuck` (and triggering a jump on Standard Edition) |
+| `ComparisonChecks` | `number` | `1` | Consecutive stationary checks (after the `0.25s` hysteresis margin) required before firing `AgentStuck` (and triggering a jump on Standard Edition) |
 | `CorridorWidth` | `number` | `1.5` | Max sideways deviation (in studs) allowed before straight-corridor lookahead stops. The navmesh hugs corners with little clearance, so a wide corridor lets the agent take shortcuts that can clip them; defaults to `1.5` for fast agents—raise it only on open maps where corners are not an issue |
 | `CorridorLookahead` | `number` | `120` *(Standard)* / `60` *(Non-Humanoid)* | Max forward lookahead distance (in studs) along straight segments (stops before corners and jumps). In the Standard Edition it is dynamically capped at `math.min(CorridorLookahead, math.max(WalkSpeed, 1) * 4)` to stay safely under Roblox's 8-second `Humanoid:MoveTo()` timeout (full `120` at `WalkSpeed >= 30`) |
 | `MaxLateral` | `number` | `1000` | Max lateral offset (in studs) allowed when trimming passed waypoints via segment bisectors |
@@ -395,7 +395,7 @@ local agentParameters = {
 }
 ```
 
-> **Note on `SupportPartialPath`:** Even though `Enum.PathStatus.ClosestNoPath` is still marked *Deprecated* in Roblox's API reference, `PathfindingService` still returns it at runtime for partial paths when `Workspace.PathfindingUseImprovedSearch` is enabled and `SupportPartialPath = true`. NavPathX continues walking the partial route, sets `path.IsPartialPath = true`, and passes `isPartial = true` as the 3rd argument of `path.Reached`. Keep in mind that `path.IsPartialPath` stays `true` inside `Reached` callbacks (it is not cleared inside `EndPathing()`) and resets on the next `Run()`, `Stop()`, `targetUnreachable`, or `ComputationError`.
+> **Note on `SupportPartialPath`:** Even though `Enum.PathStatus.ClosestNoPath` is still marked *Deprecated* in Roblox's API reference, `PathfindingService` still returns it at runtime for partial paths when `Workspace.PathfindingUseImprovedSearch` is enabled and `SupportPartialPath = true`. NavPathX continues walking the partial route, sets `path.IsPartialPath = true`, and passes `isPartial = true` as the 3rd argument of `path.Reached`. Keep in mind that `path.IsPartialPath` stays `true` inside `Reached` callbacks (it is not cleared inside `EndPathing()`) and resets on the next `Run()`, `Stop()`, `TargetUnreachable`, or `ComputationError`.
 
 ---
 
@@ -706,7 +706,7 @@ path.Visualize = false -- Immediately clear all waypoints and jump markers
 2. Verify the `Humanoid` is not in the `Dead` state when calling `NavPathX.new()`.
 3. Check `path.LastError` if `path:Run()` returns `false` or `nil`:
   - `"ComputationError"`: `PathfindingService` returned `NoPath`, fewer than 2 waypoints (including `ClosestNoPath` right against a wall), or threw an error such as `path request is too long`.
-  - `"targetUnreachable"`: `Humanoid:MoveTo()` timed out (Roblox's hardcoded 8-second limit) or failed to reach the next node. NavPathX automatically caps corridor lookahead to `WalkSpeed * 4` to avoid this on straight runs, so it usually means the agent is physically stuck or its `WalkSpeed` was lowered mid-segment.
+  - `"TargetUnreachable"`: `Humanoid:MoveTo()` timed out (Roblox's hardcoded 8-second limit) or failed to reach the next node. NavPathX automatically caps corridor lookahead to `WalkSpeed * 4` to avoid this on straight runs, so it usually means the agent is physically stuck or its `WalkSpeed` was lowered mid-segment.
 
 ### NPC Oscillates or Zigzags at High `WalkSpeed`
 1. Ensure `Settings.UseEarlyAdvance = true` and `Settings.MaxLateral = 1e3` are enabled (default since `v1.4.4`).
