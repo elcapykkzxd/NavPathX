@@ -41,7 +41,7 @@ Full explanation of each behavior, the settings that control it and tuning tips:
   - Taught how to design smart pathfinding systems.
 
 ## Initialization
-- As a fork of SimplePath, the internal implementation was redesigned and expanded for concurrency safety and high-speed movement. The constructor and lifecycle methods use SimplePath's original names (`new`, `Stop`, and `Destroy` — formerly `SetSettings`, `PathStop`, and `PathDestroy`).
+- As a fork of SimplePath, the internal implementation was redesigned and expanded for concurrency safety and high-speed movement. The constructor and lifecycle methods use SimplePath's original names (`new`, `Stop`, and `Destroy` — formerly `SetSettings`, `PathStop`, and `PathDestroy`), and `JumpFn` was shortened to `Jump`.
 - Basic initialization for the **Standard Edition** is shown below:
 
 ```lua
@@ -58,7 +58,7 @@ local path = NavPathX.new(
 -- path:Run(target: Vector3 | BasePart) -> (boolean?, string?)
 -- path:Stop() -> ()
 -- path:Destroy() -> ()
--- path:JumpFn(targetWaypointIndex: number?) -> ()
+-- path:Jump(targetWaypointIndex: number?) -> ()
 -- path:Unstuck() -> ()
 -- path:GetCurrentWaypoint() -> (Vector3?, number?)
 
