@@ -7,7 +7,7 @@
 - Tackles **RPD (Raw Path Desync)** at high `WalkSpeed`: eliminates **SOR (Stale Origin Rewind)** and reduces **LPP (Lateral Ping-Pong)** and **WPO (Waypoint Overshoot)** by ~75%—via bisector waypoint trimming, straight-corridor lookahead, and corner anticipation.
 - None of them is a SimplePath bug: SOR, LPP and WPO are architectural issues native to Roblox's default movement stack following raw `PathfindingService` waypoints at high speed, so a plain `PathfindingService` agent shows them too (see [Failure modes](#failure-modes-at-high-speed)).
 - Unified `CreateSignal(Async)` event suite (`:Connect()`, `:Once()`, and `:Wait()` across all 6 events, including `Unblocked`), partial-path tracking via `path.IsPartialPath` (`ClosestNoPath`), and `_TrimOffset`-synchronized obstacle callbacks.
-- Self-contained visual debugging using `SphereHandleAdornment`s (no external folders or templates required in the Standard Edition).
+- Self-contained visual debugging with zero external dependencies or `HttpService` usage (`SphereHandleAdornment`s on `workspace.Terrain` in the Standard Edition; auto-managed folders in the Non-Humanoid Edition).
 - Full documentation available [here](https://github.com/elcapykkzxd/NavPathX/blob/main/Docs.md).
 
 ## Failure modes at high speed
@@ -41,7 +41,7 @@ Full explanation of each behavior, the settings that control it and tuning tips:
   - Taught how to design smart pathfinding systems.
 
 ## Initialization
-- As a fork of SimplePath, the internal implementation was redesigned and expanded for concurrency safety and high-speed movement. The constructor and lifecycle methods use SimplePath's original names (`new`, `Stop`, and `Destroy` — formerly `SetSettings`, `PathStop`, and `PathDestroy`), and `JumpFn` was shortened to `Jump`.
+- As a fork of SimplePath, the internal implementation was redesigned and expanded for concurrency safety and high-speed movement. The constructor and lifecycle methods use SimplePath's original names (`new`, `Stop`, and `Destroy` — formerly `SetSettings`, `PathStop`, and `PathDestroy`), `JumpFn` was shortened to `Jump`, and `ErrorType` keys are standardized in PascalCase (`TargetUnreachable`, `AgentStuck`).
 - Basic initialization for the **Standard Edition** is shown below:
 
 ```lua
@@ -64,7 +64,7 @@ local path = NavPathX.new(
 
 -- Properties:
 -- path.Status -> "Idle" | "Active"
--- path.LastError -> "LimitReached" | "targetUnreachable" | "ComputationError" | "agentStuck" | nil
+-- path.LastError -> "LimitReached" | "TargetUnreachable" | "ComputationError" | "AgentStuck" | nil
 -- path.Visualize -> boolean (live-toggleable)
 -- path.IsPartialPath -> boolean (true when PathStatus == ClosestNoPath)
 
