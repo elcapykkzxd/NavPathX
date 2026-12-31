@@ -108,7 +108,7 @@ local DestroyedConfig = {
 	Run = NoOp,
 	Stop = NoOp,
 	Destroy = NoOp,
-	JumpFn = NoOp,
+	Jump = NoOp,
 	Unstuck = NoOp,
 	GetCurrentWaypoint = NoOp
 }
@@ -400,7 +400,7 @@ end
 
 const function MoveAgent(self)
 	if self._Settings.CanJump and (self._Waypoints[self._CurrentWaypoint].Action == Enum.PathWaypointAction.Jump or self._Waypoints[self._CurrentWaypoint].Label == "Jump" or not self._target) then
-		self:JumpFn()
+		self:Jump()
 	end
 	self._Humanoid:MoveTo(self._Waypoints[self._CurrentWaypoint].Position)
 end
@@ -534,7 +534,7 @@ const function ComparePosition(self, CurrentPos2, targetWaypointIndex)
 			return
 		end
 		if not Handled2 and self._Settings.CanJump then
-			self:JumpFn(targetWaypointIndex)
+			self:Jump(targetWaypointIndex)
 		end
 	end
 end
@@ -660,7 +660,7 @@ function PathConfig.new(agent, agentParameters, Visualize, Override)
 			return
 		end
 		if self._Settings.CanJump and os.clock() - (self._LastMovedTime or 0) > 0.5 then
-			self:JumpFn()
+			self:Jump()
 			const State4 = self._Humanoid:GetState()
 			if State4 ~= Enum.HumanoidStateType.Jumping and State4 ~= Enum.HumanoidStateType.Freefall then
 				self:Run(self._target)
@@ -711,7 +711,7 @@ function PathConfig.new(agent, agentParameters, Visualize, Override)
 	return self
 end
 
-function PathConfig:JumpFn(targetWaypointIndex2)
+function PathConfig:Jump(targetWaypointIndex2)
 	if not getmetatable(self) or not self._Humanoid then
 		return
 	end
@@ -811,7 +811,7 @@ function PathConfig:Unstuck()
 		return
 	end
 	self._Humanoid:MoveTo(self._PrimaryPart.Position + self._PrimaryPart.CFrame.LookVector * 5)
-	self:JumpFn()
+	self:Jump()
 end
 
 const function GetAgentPosition(agent2, BasePart2, Humanoid2)
