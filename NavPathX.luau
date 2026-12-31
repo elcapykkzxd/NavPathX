@@ -56,7 +56,9 @@ const function Log(Level, Msg, Condition)
 	elseif Level == "error" then
 		error(Prefix .. Msg, 3)
 	elseif Level == "assert" then
-		assert(Condition, Prefix .. Msg)
+		if not Condition then
+			error(Prefix .. Msg, 3)
+		end
 	else
 		print(`[{scriptName} info]: {Msg}`)
 	end
@@ -69,9 +71,9 @@ local PathConfig = {
 	},
 	ErrorType = {
 		LimitReached = "LimitReached",
-		targetUnreachable = "targetUnreachable",
+		TargetUnreachable = "TargetUnreachable",
 		ComputationError = "ComputationError",
-		agentStuck = "agentStuck"
+		AgentStuck = "AgentStuck"
 	}
 }
 
@@ -128,12 +130,13 @@ end
 
 local Terrain = workspace.Terrain
 const function CreateVisualPoint(Color1, Pos, Radius)
-	local Adornment = Instance.new("SphereHandleAdornment", Terrain)
+	local Adornment = Instance.new("SphereHandleAdornment")
 	Adornment.Adornee = Terrain
 	Adornment.AlwaysOnTop = true
 	Adornment.Color3 = Color1
 	Adornment.Radius = Radius or 0.15
 	Adornment.CFrame = CFrame.new(Pos)
+	Adornment.Parent = Terrain
 	return Adornment
 end
 
@@ -506,7 +509,7 @@ const function MoveToFinish(self, WaypointReached, SkipLookahead)
 	else
 		self._IsPartialPath = false
 		EndPathing(self)
-		DeclareError(self, self.ErrorType.targetUnreachable)
+		DeclareError(self, self.ErrorType.TargetUnreachable)
 	end
 end
 
@@ -529,7 +532,7 @@ const function ComparePosition(self, CurrentPos2, targetWaypointIndex)
 		local ExpectedStatus = self._Status
 		local ExpectedWaypoints3 = self._Waypoints
 		local ExpectedWaypoint2 = self._CurrentWaypoint
-		local Handled2 = DeclareError(self, self.ErrorType.agentStuck)
+		local Handled2 = DeclareError(self, self.ErrorType.AgentStuck)
 		if not getmetatable(self) or not self._Humanoid or self._Waypoints ~= ExpectedWaypoints3 or self._CurrentWaypoint ~= ExpectedWaypoint2 or self._Status ~= ExpectedStatus then
 			return
 		end
@@ -568,10 +571,10 @@ end
 
 const PathfindingService = game:GetService("PathfindingService")
 function PathConfig.new(agent, agentParameters, Visualize, Override)
-	Log("assert", debug.traceback(`agent must be a Model or BasePart`), typeof(agent) == "Instance" and (agent:IsA("Model") or agent:IsA("BasePart")))
+	Log("assert", `agent must be a Model or BasePart`, typeof(agent) == "Instance" and (agent:IsA("Model") or agent:IsA("BasePart")))
 	local Humanoid = if agent:IsA("Model") then agent:FindFirstChildOfClass("Humanoid") else nil
 	local PrimaryPart = if agent:IsA("BasePart") then agent else (agent.PrimaryPart or (Humanoid and Humanoid.RootPart) or agent:FindFirstChild("HumanoidRootPart") or agent:FindFirstChildOfClass("BasePart"))
-	Log("assert", debug.traceback(`agent must have a valid PrimaryPart or BasePart`), PrimaryPart)
+	Log("assert", `agent must have a valid PrimaryPart or BasePart`, PrimaryPart)
 	if Humanoid then
 		const State3 = Humanoid:GetState()
 		if State3 == Enum.HumanoidStateType.Dead then
