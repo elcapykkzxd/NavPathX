@@ -106,8 +106,8 @@ local DestroyedConfig = {
 	Visualize = false,
 	IsPartialPath = false,
 	Run = NoOp,
-	PathStop = NoOp,
-	PathDestroy = NoOp,
+	Stop = NoOp,
+	Destroy = NoOp,
 	JumpFn = NoOp,
 	Unstuck = NoOp,
 	GetCurrentWaypoint = NoOp
@@ -567,7 +567,7 @@ const function ForceNetworkOwnership(self, BasePart1)
 end
 
 const PathfindingService = game:GetService("PathfindingService")
-function PathConfig.SetSettings(agent, agentParameters, Visualize, Override)
+function PathConfig.new(agent, agentParameters, Visualize, Override)
 	Log("assert", debug.traceback(`agent must be a Model or BasePart`), typeof(agent) == "Instance" and (agent:IsA("Model") or agent:IsA("BasePart")))
 	local Humanoid = if agent:IsA("Model") then agent:FindFirstChildOfClass("Humanoid") else nil
 	local PrimaryPart = if agent:IsA("BasePart") then agent else (agent.PrimaryPart or (Humanoid and Humanoid.RootPart) or agent:FindFirstChild("HumanoidRootPart") or agent:FindFirstChildOfClass("BasePart"))
@@ -691,7 +691,7 @@ function PathConfig.SetSettings(agent, agentParameters, Visualize, Override)
 				task.wait(0.05)
 				DestroyVisualWaypoints(self._VisualWaypoints)
 			end
-			self:PathDestroy()
+			self:Destroy()
 		end)
 	end
 	self._DestroyingConnection = agent.Destroying:Once(function()
@@ -699,7 +699,7 @@ function PathConfig.SetSettings(agent, agentParameters, Visualize, Override)
 			self._DestroyingConnection:Disconnect()
 			self._DestroyingConnection = nil
 		end
-		self:PathDestroy()
+		self:Destroy()
 	end)
 	local raycastParams = RaycastParams.new()
 	raycastParams.IgnoreWater = false
@@ -726,7 +726,7 @@ const function SafeDestroyVisualWaypoints(self)
 	self._VisualWaypoints = nil
 end
 
-function PathConfig:PathDestroy()
+function PathConfig:Destroy()
 	if not getmetatable(self) then
 		return
 	end
@@ -774,16 +774,16 @@ function PathConfig:PathDestroy()
 	setmetatable(self, DestroyedConfig)
 end
 
-function PathConfig:PathStop()
+function PathConfig:Stop()
 	if not getmetatable(self) then
 		return
 	end
 	if not self._Humanoid then
-		Log("error", `Attempt to call PathConfig:PathStop() on a non-humanoid.`)
+		Log("error", `Attempt to call PathConfig:Stop() on a non-humanoid.`)
 		return
 	end
 	if self._Status == PathConfig.StatusType.Idle then
-		Log("warn", `Attempt to run PathConfig:PathStop() in idle state.`)
+		Log("warn", `Attempt to run PathConfig:Stop() in idle state.`)
 		return
 	end
 	if not self._VisualWaypoints then
@@ -907,7 +907,7 @@ function PathConfig:Run(target: Goal?)
 		return nil
 	end
 	if self._Humanoid and (self._Humanoid.Health <= 0 or self._Humanoid:GetState() == Enum.HumanoidStateType.Dead) then
-		self:PathDestroy()
+		self:Destroy()
 		return nil
 	end
 	if (not self._PrimaryPart or not self._PrimaryPart.Parent) and self._agent and self._agent:IsA("Model") then
@@ -916,7 +916,7 @@ function PathConfig:Run(target: Goal?)
 	local agentPos = GetAgentPosition(self._agent, self._PrimaryPart, self._Humanoid)
 	if not agentPos then
 		Log("warn", `Unable to resolve current position for agent.`)
-		self:PathDestroy()
+		self:Destroy()
 		return nil
 	end
 	local targetPos = typeof(target) == "Vector3" and target or target.Position
