@@ -40,7 +40,7 @@ local Settings = {
 	--MinRunInterval = 0.07, -- Minimum seconds between ComputeAsync calls per agent
 	--MaxComputeTime = 0.25, -- ComputeAsync duration threshold (seconds) to detect queue saturation
 	--InfractionTimeout = 0.75, -- Cooldown in seconds applied when PathfindingService is saturated
-	ComparisonChecks = 1, -- Stuck position checks before declaring agentStuck
+	ComparisonChecks = 1, -- Stuck position checks before declaring AgentStuck
 	CorridorWidth = 1.5, -- Max sideways deviation in studs from the straight corridor line before the lookahead stops
 	CorridorLookahead = 60, -- Max forward lookahead distance in studs along straight paths (stops at corners and jumps)
 	MaxLateral = 1e3 -- Max lateral offset in studs allowed for bisector waypoint trimming (1000 = never reject)
@@ -56,7 +56,9 @@ const function Log(Level, Msg, Condition)
 	elseif Level == "error" then
 		error(Prefix .. Msg, 3)
 	elseif Level == "assert" then
-		assert(Condition, Prefix .. Msg)
+		if not Condition then
+			error(Prefix .. Msg, 3)
+		end
 	else
 		print(`[{scriptName} info]: {Msg}`)
 	end
@@ -69,9 +71,9 @@ local PathConfig = {
 	},
 	ErrorType = {
 		LimitReached = "LimitReached",
-		targetUnreachable = "targetUnreachable",
+		TargetUnreachable = "TargetUnreachable",
 		ComputationError = "ComputationError",
-		agentStuck = "agentStuck"
+		AgentStuck = "AgentStuck"
 	}
 }
 
@@ -330,7 +332,7 @@ const function MoveToFinish(self, WaypointReached)
 	else
 		self._IsPartialPath = false
 		EndPathing(self)
-		DeclareError(self, self.ErrorType.targetUnreachable)
+		DeclareError(self, self.ErrorType.TargetUnreachable)
 	end
 end
 
@@ -370,7 +372,7 @@ const function ComparePosition(self, CurrentPos)
 		local ExpectedStatus = self._Status
 		local ExpectedWaypoints2 = self._Waypoints
 		local ExpectedWaypoint2 = self._CurrentWaypoint
-		DeclareError(self, self.ErrorType.agentStuck)
+		DeclareError(self, self.ErrorType.AgentStuck)
 		if not getmetatable(self) or self._Waypoints ~= ExpectedWaypoints2 or self._CurrentWaypoint ~= ExpectedWaypoint2 or self._Status ~= ExpectedStatus then
 			return
 		end
@@ -413,12 +415,20 @@ const function ForceNetworkOwnership(self, BasePart3)
 	end)
 end
 
-const HttpService = game:GetService("HttpService")
+local FolderId = 0
+const function CreateWaypointFolder(agent2)
+	FolderId += 1
+	local Folder = Instance.new("Folder")
+	Folder.Name = `{agent2.Name}Waypoints_{FolderId}`
+	Folder.Parent = workspace
+	return Folder
+end
+
 const PathfindingService = game:GetService("PathfindingService")
 function PathConfig.new(agent3, agentParameters, Visualize, CustomFolder, Override)
 	local PrimaryPart = if typeof(agent3) == "Instance" and agent3:IsA("BasePart") then agent3 elseif typeof(agent3) == "Instance" and agent3:IsA("Model") then (agent3.PrimaryPart or agent3:FindFirstChildOfClass("BasePart")) else nil
 	local InitialPos = GetAgentPosition(agent3, PrimaryPart)
-	Log("assert", debug.traceback(`agent must have a valid position source (BasePart or Model with a BasePart)`), InitialPos)
+	Log("assert", `agent must have a valid position source (BasePart or Model with a BasePart)`, InitialPos)
 	if agentParameters and type(agentParameters) ~= "table" then
 		Log("warn", `Invalid agentParameters: table expected, got {typeof(agentParameters)}`)
 	end
@@ -426,11 +436,16 @@ function PathConfig.new(agent3, agentParameters, Visualize, CustomFolder, Overri
 		Override = Visualize
 		Visualize = false
 	end
+	if type(CustomFolder) == "table" and not Override then
+		Override = CustomFolder
+		CustomFolder = nil
+	end
+	local OwnsCustomFolder = false
 	local IsVisualizing = not not Visualize
 	local NewFolder = CustomFolder
 	if IsVisualizing and not NewFolder then
-		NewFolder = Instance.new("Folder", workspace)
-		NewFolder.Name = `{agent3.Name}Waypoints_{HttpService:GenerateGUID(false)}`
+		NewFolder = CreateWaypointFolder(agent3)
+		OwnsCustomFolder = true
 	end
 	local Path: Path = PathfindingService:CreatePath(agentParameters)
 	local self = setmetatable({
@@ -453,6 +468,7 @@ function PathConfig.new(agent3, agentParameters, Visualize, CustomFolder, Overri
 		_DestroyingConnection = nil,
 		_Status = "Idle",
 		_IsPartialPath = false,
+		_OwnsCustomFolder = OwnsCustomFolder,
 		_Visualize = IsVisualizing,
 		_OriginalVisualize = IsVisualizing,
 		_Waypoints = {},
@@ -460,6 +476,8 @@ function PathConfig.new(agent3, agentParameters, Visualize, CustomFolder, Overri
 		_count = 0,
 		_Version = 0,
 		_RunToken = 0,
+		_StopToken = 0,
+		_AppliedToken = 0,
 		_TrimOffset = 0,
 		_CurrentWaypoint = 1,
 		--_Time = -math.huge,
@@ -532,7 +550,7 @@ function PathConfig:Destroy()
 	if not getmetatable(self) then
 		return
 	end
-	self._RunToken += 1
+	self._StopToken += 1
 	CancelThreads(self._NetworkOwnerThread)
 	SafeDestroyVisualWaypoints(self)
 	for _, b in self._Events do
@@ -557,9 +575,10 @@ function PathConfig:Destroy()
 		self._DestroyingConnection:Disconnect()
 		self._DestroyingConnection = nil
 	end
-	if self._CustomFolder and self._CustomFolder.Parent then
+	if self._OwnsCustomFolder and self._CustomFolder and self._CustomFolder.Parent then
 		pcall(self._CustomFolder.Destroy, self._CustomFolder)
 		self._CustomFolder = nil
+		self._OwnsCustomFolder = false
 	end
 	self._PrimaryPart = nil
 	self._agent = nil
@@ -581,7 +600,7 @@ function PathConfig:Stop()
 	if not self._VisualWaypoints then
 		rawset(self, "_VisualWaypoints", {})
 	end
-	self._RunToken += 1
+	self._StopToken += 1
 	self._target = nil
 	self._IsPartialPath = false
 	EndPathing(self)
@@ -751,13 +770,15 @@ function PathConfig:Run(target: Goal?)
 	self._Time = Now]]
 	self._RunToken += 1
 	local MyToken = self._RunToken
+	local MyStopToken = self._StopToken
 	local PathComputed, ComputeError = pcall(self._Path.ComputeAsync, self._Path, agentPos, targetPos)
 	--[[if self._Settings.FakeLatency > 0 then
 		task.wait(self._Settings.FakeLatency)
 	end]]
-	if not getmetatable(self) or self._RunToken ~= MyToken then
+	if not getmetatable(self) or self._StopToken ~= MyStopToken or MyToken < self._AppliedToken then
 		return nil
 	end
+	self._AppliedToken = MyToken
 	if not PathComputed then
 		Log("warn", `ComputeAsync error: {ComputeError}`)
 	end
@@ -786,28 +807,28 @@ function PathConfig:Run(target: Goal?)
 	self._TrimOffset = 0
 	self._IsPartialPath = PathStatus == Enum.PathStatus.ClosestNoPath
 	self._Version += 1
-	local TrimIdx = 2
-	if self._Settings.TrimPassed and #self._Waypoints > 2 then
-		self._Waypoints, TrimIdx, self._TrimOffset = TrimPassedWaypoints(self._Waypoints, CurrentAgentPos, self._Settings.MaxLateral or 1e3)
-	end
 	if #self._Waypoints == 2 then
 		EndPathing(self)
 		self._target = nil
 		self._Events.Reached:Fire(self._agent, self._Waypoints[2], self._IsPartialPath)
 		return true
 	end
+	local TrimIdx = 2
+	if self._Settings.TrimPassed and #self._Waypoints > 2 then
+		self._Waypoints, TrimIdx, self._TrimOffset = TrimPassedWaypoints(self._Waypoints, CurrentAgentPos, self._Settings.MaxLateral or 1e3)
+	end
 	local targetIdx2 = if self._Settings.UseCorridorLookahead and TrimIdx == 2 then GetCorridorTargetIndex(self._Waypoints, self._Settings.CorridorLookahead or 60, self._Settings.CorridorWidth or 1.5) else TrimIdx
 	local NextCurrentWaypoint = if self._Settings.UseCorridorLookahead or TrimIdx > 2 then targetIdx2 else GetNonHumanoidWaypoint(self)
 	self._CurrentWaypoint = NextCurrentWaypoint
 	ComparePosition(self, CurrentAgentPos)
-	if not getmetatable(self) or self._RunToken ~= MyToken then
+	if not getmetatable(self) or self._StopToken ~= MyStopToken or MyToken < self._AppliedToken then
 		return nil
 	end
 	DestroyVisualWaypoints(self, self._VisualWaypoints)
 	if self._Visualize then
 		if not self._CustomFolder or not self._CustomFolder.Parent then
-			self._CustomFolder = Instance.new("Folder", workspace)
-			self._CustomFolder.Name = `{self._agent.Name}Waypoints_{HttpService:GenerateGUID(false)}`
+			self._CustomFolder = CreateWaypointFolder(self._agent)
+			self._OwnsCustomFolder = true
 		end
 		self._VisualWaypoints = CreateVisualWaypoints(self._Waypoints, self._CustomFolder)
 	else
