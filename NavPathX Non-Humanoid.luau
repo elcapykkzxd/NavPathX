@@ -4,29 +4,29 @@ NavPathX Smart AI Navigation System Module - Non-Humanoid Edition
 Version: 1.5.5 | Last Updated: 2026-12-31
 =======================================================================
 Authors:
-- @Papisteve79 (Lead Developer)
-- @Asdfyc123 (Helper)
-- @boydev1444 (Helper/Inspiration)
+ - @Papisteve79 (Lead Developer)
+ - @Asdfyc123 (Helper)
+ - @boydev1444 (Helper/Inspiration)
 
 Open-Source Helpers:
-- @GrayzcaIe (SimplePath Creator)
-- @128Cores (SimplePath Modded Creator)
+ - @GrayzcaIe (SimplePath Creator)
+ - @128Cores (SimplePath Modded Creator)
 
 Licenses:
-- NavPathX License: MIT
-- SimplePath License: MIT
-- SimplePath Modded License: MIT
+ - NavPathX License: MIT
+ - SimplePath License: MIT
+ - SimplePath Modded License: MIT
 
 Inspirations:
-- @GrayzcaIe (SimplePath Creator)
-- @128Cores (SimplePath Modded Creator)
-- @boydev1444 (Inspiration/Helper)
+ - @GrayzcaIe (SimplePath Creator)
+ - @128Cores (SimplePath Modded Creator)
+ - @boydev1444 (Inspiration/Helper)
 
 References:
-- https://github.com/elcapykkzxd/NavPathX
-- https://devforum.roblox.com/t/1196762
-- https://ahmicy.github.io/simplepath/
-- https://github.com/ahmicy/simplepath
+ - https://github.com/elcapykkzxd/NavPathX
+ - https://devforum.roblox.com/t/1196762
+ - https://ahmicy.github.io/simplepath/
+ - https://github.com/ahmicy/simplepath
 =======================================================================
 ]]--
 
