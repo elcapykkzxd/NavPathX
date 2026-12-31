@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./banner.jpg" alt="NavPathX banner" width="500px" height="auto">
+  <img src="banner.png" alt="NavPathX, Smart pathfinding module" width="100%">
 </p>
 <h1 align="center">NavPathX</h1>
 
