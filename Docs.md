@@ -16,7 +16,7 @@ Complete documentation for **NavPathX v1.5.5** — A high-performance, self-cont
   - [path:Run()](#pathrun)
   - [path:Stop()](#pathstop)
   - [path:Destroy()](#pathdestroy)
-  - [path:JumpFn()](#pathjumpfn)
+  - [path:Jump()](#pathjump)
   - [path:Unstuck()](#pathunstuck)
   - [path:GetCurrentWaypoint()](#pathgetcurrentwaypoint)
   - [Non-Humanoid Edition Methods](#non-humanoid-edition-methods)
@@ -143,7 +143,7 @@ end
 
 ## API Reference
 
-> **Naming Note:** The constructor and lifecycle methods were renamed back to SimplePath's original names: `NavPathX.new()` (formerly `SetSettings`), `path:Stop()` (formerly `PathStop`), and `path:Destroy()` (formerly `PathDestroy`).
+> **Naming Note:** The constructor and lifecycle methods were renamed back to SimplePath's original names: `NavPathX.new()` (formerly `SetSettings`), `path:Stop()` (formerly `PathStop`), and `path:Destroy()` (formerly `PathDestroy`), and `path:JumpFn()` was shortened to `path:Jump()`.
 
 ### `NavPathX.new()`
 Creates and initializes a new pathfinding controller for an agent.
@@ -217,18 +217,18 @@ path:Destroy()
 
 ---
 
-### `path:JumpFn()`
+### `path:Jump()`
 Manually triggers NavPathX's physics-predicted smart jump toward the given waypoint index, or the current waypoint if omitted (respecting air state and water raycasts).
 
 **Syntax:**
 ```lua
-path:JumpFn(targetWaypointIndex) -- targetWaypointIndex (number?): Optional waypoint index; defaults to the current waypoint
+path:Jump(targetWaypointIndex) -- targetWaypointIndex (number?): Optional waypoint index; defaults to the current waypoint
 ```
 
 ---
 
 ### `path:Unstuck()`
-Nudges the agent `5` studs forward along its `LookVector` and executes `path:JumpFn()`.
+Nudges the agent `5` studs forward along its `LookVector` and executes `path:Jump()`.
 
 **Syntax:**
 ```lua
@@ -311,7 +311,7 @@ end)
 local errorConn = path.Error:Connect(function(errorType)
 	warn("Path error:", errorType)
 	if errorType == NavPathX.ErrorType.agentStuck then
-		-- Custom unstuck logic; return true to skip built-in JumpFn()
+		-- Custom unstuck logic; return true to skip built-in Jump()
 		return true
 	end
 	return false
