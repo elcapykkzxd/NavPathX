@@ -41,13 +41,13 @@ Full explanation of each behavior, the settings that control it and tuning tips:
   - Taught how to design smart pathfinding systems.
 
 ## Initialization
-- As a fork of SimplePath, the constructor and lifecycle methods were redesigned and expanded for concurrency safety and high-speed movement.
+- As a fork of SimplePath, the internal implementation was redesigned and expanded for concurrency safety and high-speed movement. The constructor and lifecycle methods use SimplePath's original names (`new`, `Stop`, and `Destroy` — formerly `SetSettings`, `PathStop`, and `PathDestroy`).
 - Basic initialization for the **Standard Edition** is shown below:
 
 ```lua
 local NavPathX = require("@self/NavPathX") -- Or require(path.to.NavPathX)
 
-local path = NavPathX.SetSettings(
+local path = NavPathX.new(
 	agent, -- <Model BasePart |>: Pathfinding agent
 	agentParameters, -- <{[string]: any}?>: Optional PathfindingService parameters
 	VisualizePathfinding, -- <boolean?>: Enable/disable runtime visual waypoints
@@ -56,8 +56,8 @@ local path = NavPathX.SetSettings(
 
 -- Core Methods:
 -- path:Run(target: Vector3 | BasePart) -> (boolean?, string?)
--- path:PathStop() -> ()
--- path:PathDestroy() -> ()
+-- path:Stop() -> ()
+-- path:Destroy() -> ()
 -- path:JumpFn(targetWaypointIndex: number?) -> ()
 -- path:Unstuck() -> ()
 -- path:GetCurrentWaypoint() -> (Vector3?, number?)
