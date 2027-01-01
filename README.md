@@ -9,6 +9,7 @@
 - Unified `CreateSignal(Async)` event suite (`:Connect()`, `:Once()`, and `:Wait()` across all 6 events, including `Unblocked`), partial-path tracking via `path.IsPartialPath` (`ClosestNoPath`), and `_TrimOffset`-synchronized obstacle callbacks.
 - Self-contained visual debugging with zero external dependencies or `HttpService` usage (`SphereHandleAdornment`s on `workspace.Terrain` in the Standard Edition; auto-managed folders in the Non-Humanoid Edition).
 - Full documentation available [here](https://github.com/elcapykkzxd/NavPathX/blob/main/Docs.md).
+
 ## Failure modes at high speed
 At high `WalkSpeed` (60–100+) a path agent covers dozens of studs while `ComputeAsync` is still resolving, and it reaches vertices faster than the native `MoveToFinished` event can react. This umbrella problem is called **RPD (Raw Path Desync)**: the agent is following a *raw* path that no longer matches where it really is, either because the path is computed once and never updated, or because updates arrive too late and the path is already outdated when they do. It shows up as three distinct behaviors:
 
