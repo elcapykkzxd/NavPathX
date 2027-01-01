@@ -1,7 +1,7 @@
 --[[
 =======================================================================
 NavPathX Smart AI Navigation System Module - Non-Humanoid Edition
-Version: 1.5.5 | Last Updated: 2026-12-31
+Version: 1.5.5 | Last Updated: 2027-01-01
 =======================================================================
 Authors:
  - @Papisteve79 (Lead Developer)
@@ -326,11 +326,12 @@ const function MoveToFinish(self, WaypointReached)
 		self._CurrentWaypoint += 1
 	elseif WaypointReached then
 		local FinalWaypoint = self._Waypoints[self._CurrentWaypoint]
-		EndPathing(self)
 		self._target = nil
+		EndPathing(self)
 		self._Events.Reached:Fire(self._agent, FinalWaypoint, self._IsPartialPath)
 	else
 		self._IsPartialPath = false
+		self._target = nil
 		EndPathing(self)
 		DeclareError(self, self.ErrorType.TargetUnreachable)
 	end
@@ -808,8 +809,8 @@ function PathConfig:Run(target: Goal?)
 	self._IsPartialPath = PathStatus == Enum.PathStatus.ClosestNoPath
 	self._Version += 1
 	if #self._Waypoints == 2 then
-		EndPathing(self)
 		self._target = nil
+		EndPathing(self)
 		self._Events.Reached:Fire(self._agent, self._Waypoints[2], self._IsPartialPath)
 		return true
 	end
