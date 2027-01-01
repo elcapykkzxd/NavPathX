@@ -1,6 +1,6 @@
 # NavPathX Documentation
 <p align="center">
-  <img src="./banner.jpg" alt="NavPathX banner" width="500px">
+  <img src="./banner.png" alt="NavPathX, Smart pathfinding module" width="500px">
 </p>
 
 Complete documentation for **NavPathX v1.5.5** — A high-performance, self-contained pathfinding module for Roblox NPCs, high-speed Nextbots, and non-humanoid entities.
