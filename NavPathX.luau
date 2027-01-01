@@ -1,7 +1,7 @@
 --[[
 =======================================================================
 NavPathX Smart AI Navigation System Module - Standard Edition
-Version: 1.5.5 | Last Updated: 2026-12-31
+Version: 1.5.5 | Last Updated: 2027-01-01
 =======================================================================
 Authors:
  - @Papisteve79 (Lead Developer)
@@ -481,12 +481,14 @@ const function MoveToFinish(self, WaypointReached, SkipLookahead)
 			end
 			self._CurrentWaypoint += 1
 		elseif WaypointReached then
-			self._VisualWaypoints = DestroyVisualWaypoints(self._VisualWaypoints)
 			self._target = nil
+			self._VisualWaypoints = DestroyVisualWaypoints(self._VisualWaypoints)
 			self._Events.Reached:Fire(self._agent, self._Waypoints[self._CurrentWaypoint], self._IsPartialPath)
 		else
 			self._IsPartialPath = false
+			self._target = nil
 			self._VisualWaypoints = DestroyVisualWaypoints(self._VisualWaypoints)
+			DeclareError(self, self.ErrorType.TargetUnreachable)
 		end
 		return
 	end
@@ -1027,6 +1029,7 @@ function PathConfig:Run(target: Goal?)
 	if self._Humanoid then
 		MoveToFinish(self, true, UseLookahead)
 	elseif #self._Waypoints == 2 then
+		self._target = nil
 		self._VisualWaypoints = DestroyVisualWaypoints(self._VisualWaypoints)
 		self._Events.Reached:Fire(self._agent, self._Waypoints[2], self._IsPartialPath)
 	else
